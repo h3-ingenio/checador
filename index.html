@@ -63,6 +63,9 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--mu
 .gps i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:4px;background:#bbb}
 .gps.ok i{background:var(--ok)}.gps.warn i{background:var(--warn)}.gps.bad i{background:var(--bad)}
 .gps.bad{color:var(--bad)}
+.netbar{background:#fff4e0;border-bottom:1px solid #f3c77a;color:#7a4b00;font-size:13.5px;padding:9px 14px;text-align:center}
+.netbar b{color:#5a3700}
+.netbar.err{background:#fde8ea;border-color:#f3a5ad;color:#8a1520}
 .link{border:0;background:none;padding:0;color:var(--red);font-weight:700;text-decoration:underline}
 .done{text-align:center;padding:10px 0}
 .done .ck{width:76px;height:76px;border-radius:50%;background:var(--ok);color:#fff;display:grid;place-items:center;margin:0 auto 10px}
@@ -127,7 +130,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 <div class="toast" id="toast"></div>
 <script>
 const EXEC_URL="https://script.google.com/macros/s/AKfycbwAv7m0z-H8iSHGhzBn5Vlg4e1uYsaJgi1LwRdwX3nT87z87iiD5a5zZ1gsi6apeqf8eg/exec";
-const TK="checador-h3-token",OK="checador-h3-obra";
+const TK="checador-h3-token",OK="checador-h3-obra",IK="checador-h3-inicio";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad=n=>String(n).padStart(2,"0");
@@ -148,10 +151,13 @@ const ICON={
 
 let TOKEN="";try{TOKEN=localStorage.getItem(TK)||""}catch(e){}
 const S={screen:"loading",tab:"checar",me:null,obras:[],usuarios:[],mias:[],ultima:null,err:"",busy:false,
-  pos:null,gpsErr:"",obraSel:"",done:null,dia:"",diaRows:null,rDesde:"",rHasta:"",rRows:null,misRows:null,setup:false,sending:false};
+  pos:null,gpsErr:"",obraSel:"",done:null,dia:"",diaRows:null,rDesde:"",rHasta:"",rRows:null,misRows:null,setup:false,sending:false,cola:[],offline:false,diaErr:"",rErr:""};
 
-async function rawApi(fn,...args){let r;try{r=await fetch(EXEC_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({fn,args}),redirect:"follow",cache:"no-store"})}catch(e){throw new Error("Sin conexión. Revisa tu internet y vuelve a intentar.")}
-  let j;try{j=await r.json()}catch(e){throw new Error("El servidor no respondió bien. Intenta otra vez.")}
+function netErr(m){const e=new Error(m);e.net=true;return e}
+async function rawApi(fn,...args){let r;const ac=window.AbortController?new AbortController():null;const tm=setTimeout(()=>{if(ac)ac.abort()},fn==="checar"||fn==="exportar"?60000:30000);
+  try{r=await fetch(EXEC_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({fn,args}),redirect:"follow",cache:"no-store",signal:ac?ac.signal:undefined})}catch(e){clearTimeout(tm);throw netErr("Sin conexión. Revisa tu internet y vuelve a intentar.")}
+  clearTimeout(tm);
+  let j;try{j=await r.json()}catch(e){throw netErr("El servidor no respondió bien. Intenta otra vez.")}
   if(!j||!j.ok)throw new Error((j&&j.e)||"Algo falló. Intenta otra vez.");return j.r}
 async function api(fn,...args){try{return await rawApi(fn,TOKEN,...args)}catch(e){if(/\bAUTH\b/.test(e.message)){salir(true);throw new Error("Tu sesión terminó. Vuelve a entrar.")}throw e}}
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),3500)}
@@ -160,20 +166,72 @@ function closeModal(){$("#modal").hidden=true;$("#mbox").innerHTML=""}
 const veTodo=()=>S.me&&(S.me.rol==="admin"||S.me.rol==="supervisor");
 const isAdmin=()=>S.me&&S.me.rol==="admin";
 
+/* ---------- cola de checadas sin internet (se guarda en el celular) ---------- */
+const dist0=(a,b,c,d)=>dist(a,b,c,d);
+const uidLargo=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+const fmtTs=s=>{const d=new Date(s);return isNaN(d)?"":fmtD(iso(d))+" "+pad(d.getHours())+":"+pad(d.getMinutes())};
+function colaDb(){return new Promise((res,rej)=>{const r=indexedDB.open("checador-h3",1);r.onupgradeneeded=()=>r.result.createObjectStore("cola",{keyPath:"cid"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function colaTx(mode,fn){const db=await colaDb();return new Promise((res,rej)=>{const tx=db.transaction("cola",mode);const st=tx.objectStore("cola");const out=fn(st);tx.oncomplete=()=>{db.close();res(out&&out.result!==undefined?out.result:undefined)};tx.onerror=()=>{db.close();rej(tx.error)}})}
+const colaPut=q=>colaTx("readwrite",st=>st.put(q));
+const colaDel=cid=>colaTx("readwrite",st=>st.delete(cid));
+const colaTodo=async()=>((await colaTx("readonly",st=>st.getAll()))||[]).filter(q=>!TOKEN||!S.me||q.userId===S.me.id).sort((a,b)=>a.ts-b.ts);
+async function subirCola(){
+  if(subirCola.busy||!TOKEN)return;subirCola.busy=true;
+  try{
+    const lista=S.cola.slice().sort((a,b)=>a.ts-b.ts);
+    for(const q of lista){
+      if(q.error)continue;
+      const pl=Object.assign({},q.payload,{offline:Date.now()-q.ts>120000});
+      try{const r=await api("checar",pl);
+        await colaDel(q.cid);S.cola=S.cola.filter(x=>x.cid!==q.cid);
+        S.mias=S.mias.map(x=>x.cid===q.cid?r:x);if(S.ultima&&S.ultima.cid===q.cid)S.ultima=r;if(S.done&&S.done.cid===q.cid)S.done=r;
+        S.offline=false;S.diaRows=null;
+      }catch(e){
+        if(e.net){S.offline=true;break}
+        if(/sesión/i.test(e.message))break;
+        q.error=e.message;await colaPut(q);
+      }
+    }
+  }finally{subirCola.busy=false}
+  if(S.screen==="app")render();
+}
+function netbarHtml(){
+  const pend=S.cola.filter(q=>!q.error).length,mal=S.cola.filter(q=>q.error);
+  let h="";
+  if(S.offline||pend)h+='<div class="netbar">'+(S.offline?"<b>Sin internet.</b> Puedes checar igual: se guarda en el celular y se sube sola cuando vuelva la conexión.":"")+(pend?(S.offline?" ":"")+"Checadas por subir: <b>"+pend+"</b>"+(S.offline?"":" (subiendo)"):"")+'</div>';
+  mal.forEach(q=>{h+='<div class="netbar err">No se pudo subir tu checada del '+esc(fmtTs(q.local.ts))+': '+esc(q.error)+' <button class="link" data-act="cola-descartar" data-id="'+esc(q.cid)+'">Descartar</button></div>'});
+  return h;
+}
+
 /* ---------- arranque ---------- */
 async function arrancar(){
-  if(TOKEN){try{await cargarInicio();return}catch(e){if(TOKEN){S.screen="login";S.err=e.message;render();return}}}
+  try{S.cola=await colaTodo()}catch(e){S.cola=[]}
+  if(TOKEN){try{await cargarInicio();return}catch(e){
+    if(e.net&&TOKEN){let c=null;try{c=JSON.parse(localStorage.getItem(IK)||"null")}catch(x){}
+      if(c&&c.me){aplicarInicio(c);S.offline=true;S.screen="app";S.tab="checar";aplicarCola();render();gpsStart();return}}
+    if(TOKEN){S.screen="login";S.err=e.message;render();return}}}
   try{const r=await rawApi("estado");S.setup=r.setup}catch(e){S.err=e.message}
   S.screen="login";render();
 }
+function aplicarInicio(r){S.me=r.me;S.obras=r.obras||[];S.mias=r.mias||[];S.ultima=r.ultima||null;if(r.usuarios)S.usuarios=r.usuarios}
+/* lo que está en la cola se muestra como checada aunque todavía no suba */
+function aplicarCola(){
+  S.cola=S.cola.filter(q=>q.userId===S.me.id);
+  const ids=new Set(S.mias.map(r=>r.cid).filter(Boolean));
+  S.cola.forEach(q=>{if(!ids.has(q.cid))S.mias.push(q.local)});
+  const ult=[S.ultima].concat(S.cola.map(q=>q.local)).filter(Boolean).sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).pop();
+  S.ultima=ult||null;
+}
 async function cargarInicio(){
   const r=await api("inicio");
-  S.me=r.me;S.obras=r.obras||[];S.mias=r.mias||[];S.ultima=r.ultima||null;if(r.usuarios)S.usuarios=r.usuarios;
+  aplicarInicio(r);S.offline=false;try{const c=Object.assign({},r);delete c.usuarios;localStorage.setItem(IK,JSON.stringify(c))}catch(e){}
+  aplicarCola();
   if(S.screen!=="app"){S.screen="app";S.tab="checar"}
   if(!S.obraSel){let k="";try{k=localStorage.getItem(OK)||""}catch(e){}S.obraSel=k}
   render();gpsStart();
+  if(S.cola.length)subirCola();
 }
-function salir(silencioso){TOKEN="";try{localStorage.removeItem(TK)}catch(e){}S.me=null;S.screen="login";S.diaRows=S.rRows=S.misRows=null;gpsStop();if(!silencioso)render()}
+function salir(silencioso){TOKEN="";try{localStorage.removeItem(TK);localStorage.removeItem(IK)}catch(e){}S.me=null;S.screen="login";S.diaRows=S.rRows=S.misRows=null;gpsStop();if(!silencioso)render()}
 
 /* ---------- GPS ---------- */
 let watchId=null;
@@ -221,10 +279,19 @@ async function checar(file){
     const im=await loadImg(file);const full=scaleTo(im,800,0.72);let th=scaleTo(im,160,0.6);
     await esperarGps(12000);
     if(!gpsOk())throw new Error(S.pos&&S.pos.precision>PREC_MAX?"Tu ubicación no es precisa ("+fmtM(S.pos.precision)+"). Activa la ubicación exacta del celular y vuelve a intentar.":"No se pudo leer tu ubicación. Activa la ubicación del celular y dale permiso a esta página.");
-    const p=S.pos;
-    const r=await api("checar",{obraId:obra.id,foto:full.split(",")[1],thumb:th,lat:p?p.lat:"",lng:p?p.lng:"",precision:p?p.precision:""});
+    const p=S.pos;const now=new Date();
+    const tipo=tocaSalida()?"salida":"entrada";
+    let dist="",fuera="";if(obra.lat||obra.lng){dist=Math.round(dist0(p.lat,p.lng,obra.lat,obra.lng));fuera=dist>obra.radio}
+    const local={id:"",cid:"",fecha:iso(now),ts:now.toISOString(),hora:pad(now.getHours())+":"+pad(now.getMinutes()),userId:S.me.id,nombre:S.me.nombre,obraId:obra.id,obra:obra.nombre,tipo,
+      lat:p.lat,lng:p.lng,precision:p.precision,distancia:dist,fuera,pendiente:true};
+    const cid=(crypto.randomUUID?crypto.randomUUID():uidLargo());local.cid=cid;
+    const q={cid,ts:now.getTime(),userId:S.me.id,local,payload:{cid,ts:now.toISOString(),obraId:obra.id,foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision}};
+    await colaPut(q);S.cola.push(q);
     try{localStorage.setItem(OK,obra.id)}catch(e){}
-    S.ultima=r;S.mias=S.mias.concat([r]);S.done=r;S.sending=false;S.diaRows=null;S.misRows=null;render();
+    S.ultima=local;S.mias=S.mias.concat([local]);
+    await subirCola();
+    const sub=S.mias.find(r=>r.cid===cid)||local;
+    S.done=sub;S.sending=false;S.diaRows=null;S.misRows=null;render();
   }catch(e){S.sending=false;render();openModal('<h2>No se registró la checada</h2><p>'+esc(e.message)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>')}
 }
 
@@ -237,6 +304,7 @@ function render(){
   if(!tabs.some(t=>t[0]===S.tab))S.tab="checar";
   let h='<header class="top"><div class="wm"><b>H3</b><span>CHECADOR<br>DE ASISTENCIA</span></div><div class="who"><b>'+esc(S.me.nombre)+'</b>'+esc(ROL[S.me.rol]||"")+'</div><button class="icon-btn" data-act="menu" aria-label="Opciones">'+ICON.dots+'</button></header>'+
     '<div class="menu" id="menu" hidden><button data-act="clave">Cambiar contraseña</button><button data-act="salir">Salir</button></div>';
+  h+=netbarHtml();
   if(tabs.length>1)h+='<nav class="tabs">'+tabs.map(t=>'<button class="'+(S.tab===t[0]?"on":"")+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>').join("")+'</nav>';
   h+='<main>'+(S.tab==="checar"?checarHtml():S.tab==="hoy"?hoyHtml():S.tab==="reporte"?reporteHtml():S.tab==="mias"?miasHtml():S.tab==="obras"?obrasHtml():usuariosHtml())+'</main>';
   app.innerHTML=h;
@@ -256,9 +324,10 @@ function loginHtml(){
 function checarHtml(){
   const now=new Date();const toca=tocaSalida();
   if(S.done){const r=S.done;const sinGps=r.lat===""||r.lat==null;
-    return '<div class="card done"><div class="ck">'+ICON.check+'</div><h2>'+(r.tipo==="salida"?"Salida":"Entrada")+' registrada</h2><p style="margin:0;font-size:17px"><b>'+esc(r.hora)+'</b> en '+esc(r.obra)+'</p>'+
+    return '<div class="card done"><div class="ck">'+ICON.check+'</div><h2>'+(r.tipo==="salida"?"Salida":"Entrada")+(r.pendiente?' guardada':' registrada')+'</h2><p style="margin:0;font-size:17px"><b>'+esc(r.hora)+'</b> en '+esc(r.obra)+'</p>'+
       (r.fuera===true?'<div class="warnbox">Checaste a '+fmtM(r.distancia)+' de la obra. Tu checada quedó registrada y marcada como fuera del radio.</div>':"")+
       (sinGps?'<div class="warnbox">No se pudo leer tu ubicación. Tu checada quedó registrada y marcada sin ubicación.</div>':"")+
+      (r.pendiente?'<div class="warnbox">No hay internet. La checada quedó guardada en este celular con la hora y la ubicación de ahora, y se va a subir sola cuando vuelva la conexión. No borres los datos del navegador ni cierres sesión mientras tanto.</div>':"")+
       '<div style="margin-top:16px"><button class="btn primary" data-act="done-ok" style="width:100%;padding:13px">Listo</button></div></div>'+misHoyHtml()}
   const activas=S.obras.filter(o=>o.activa);
   let h='<div class="card"><div class="clock"><div class="t" id="clk">'+pad(now.getHours())+":"+pad(now.getMinutes())+'</div><div class="d">'+fmtLargo(now)+'</div></div>'+
@@ -273,7 +342,7 @@ function misHoyHtml(){
   if(!l.length)return "";
   return '<div class="card"><h2>Tus checadas de hoy</h2><ul class="mine">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;color:var(--muted)">'+esc(r.obra)+'</span>'+flags(r)+'</li>').join("")+'</ul></div>';
 }
-function flags(r){return (r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
+function flags(r){return (r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
 
 /* turnos: cada entrada con su salida */
 function turnos(rows){
@@ -288,6 +357,7 @@ function hoyHtml(){
   const dia=S.dia||iso(new Date());
   let h='<div class="filters"><label class="f">Día<input class="inp" type="date" id="dia" value="'+dia+'" max="'+iso(new Date())+'"></label><button class="btn" data-act="dia-hoy">Hoy</button><button class="btn" data-act="recargar-dia">Actualizar</button></div>';
   if(S.diaRows===null){cargarDia(dia);return h+'<div class="card empty">Cargando</div>'}
+  if(S.diaErr)return h+'<div class="card empty">'+esc(S.diaErr)+'<div style="margin-top:10px"><button class="btn" data-act="recargar-dia">Reintentar</button></div></div>';
   const rows=S.diaRows;const ts=turnos(rows);
   const personas=new Set(rows.map(r=>r.userId)).size;
   const enObra=ts.filter(t=>t.e&&!t.s).length;
@@ -301,16 +371,18 @@ function hoyHtml(){
   return h;
 }
 function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;const w=k?"salida":"entrada";if(r.fuera===true)av.push('<span class="tag warn" title="Distancia a la obra">'+w+' a '+fmtM(r.distancia)+'</span>');if(r.lat===""||r.lat==null)av.push('<span class="tag warn">'+w+' sin ubicación</span>')});
+      [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
 }
-async function cargarDia(d){if(cargarDia.busy)return;cargarDia.busy=true;try{const r=await api("registros",{desde:d,hasta:d});if((S.dia||iso(new Date()))===d){S.diaRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.diaRows=[];toast(e.message)}cargarDia.busy=false;render()}
+async function cargarDia(d){if(cargarDia.busy)return;cargarDia.busy=true;S.diaErr="";try{const r=await api("registros",{desde:d,hasta:d});if((S.dia||iso(new Date()))===d){S.diaRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.diaRows=[];S.diaErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarDia.busy=false;render()}
 function lunes(d){const x=parse(d);const k=(x.getDay()+6)%7;x.setDate(x.getDate()-k);return iso(x)}
 function reporteHtml(){
   if(!S.rDesde){S.rDesde=lunes(iso(new Date()));S.rHasta=addDays(S.rDesde,6)}
   let h='<div class="filters"><label class="f">Desde<input class="inp" type="date" id="r-desde" value="'+S.rDesde+'"></label><label class="f">Hasta<input class="inp" type="date" id="r-hasta" value="'+S.rHasta+'"></label>'+
     '<button class="btn" data-act="sem" data-v="-7">Semana anterior</button><button class="btn" data-act="sem" data-v="0">Esta semana</button><button class="btn primary" data-act="exportar">Exportar a Sheets</button></div>';
   if(S.rRows===null){cargarRep();return h+'<div class="card empty">Cargando</div>'}
+  if(S.rErr)return h+'<div class="card empty">'+esc(S.rErr)+'<div style="margin-top:10px"><button class="btn" data-act="sem" data-v="0">Reintentar</button></div></div>';
   const ts=turnos(S.rRows);
   if(!ts.length)return h+'<div class="card empty">No hay checadas en este periodo.</div>';
   const acc={};ts.forEach(t=>{const k=t.userId;const a=acc[k]||(acc[k]={nombre:t.nombre,dias:new Set(),horas:0,sin:0,fuera:0,obras:{}});a.dias.add(t.fecha);if(t.horas!=null)a.horas+=t.horas;else a.sin++;if((t.e&&t.e.fuera===true)||(t.s&&t.s.fuera===true))a.fuera++;a.obras[t.obra]=(a.obras[t.obra]||0)+(t.horas||0)});
@@ -323,11 +395,12 @@ function reporteHtml(){
     ts.map(t=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td></tr>').join("")+'</tbody></table></div></div>';
   return h;
 }
-async function cargarRep(){if(cargarRep.busy)return;cargarRep.busy=true;const k=S.rDesde+S.rHasta;try{const r=await api("registros",{desde:S.rDesde,hasta:S.rHasta});if(k===S.rDesde+S.rHasta){S.rRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.rRows=[];toast(e.message)}cargarRep.busy=false;render()}
+async function cargarRep(){if(cargarRep.busy)return;cargarRep.busy=true;S.rErr="";const k=S.rDesde+S.rHasta;try{const r=await api("registros",{desde:S.rDesde,hasta:S.rHasta});if(k===S.rDesde+S.rHasta){S.rRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.rRows=[];S.rErr=e.net?"Sin internet. El reporte necesita conexión.":e.message}cargarRep.busy=false;render()}
 function miasHtml(){
   const d=lunes(iso(new Date())),a=addDays(d,6);
-  if(S.misRows===null){(async()=>{try{const r=await api("registros",{desde:addDays(d,-7),hasta:a});S.misRows=r.rows}catch(e){S.misRows=[];toast(e.message)}render()})();return '<div class="card empty">Cargando</div>'}
-  const ts=turnos(S.misRows).reverse();
+  if(S.misRows===null){(async()=>{try{const r=await api("registros",{desde:addDays(d,-7),hasta:a});S.misRows=r.rows}catch(e){S.misRows=[];if(!e.net)toast(e.message)}render()})();return '<div class="card empty">Cargando</div>'}
+  const ids=new Set(S.misRows.map(r=>r.cid).filter(Boolean));
+  const ts=turnos(S.misRows.concat(S.cola.map(q=>q.local).filter(x=>!ids.has(x.cid)))).reverse();
   if(!ts.length)return '<div class="card empty">No tienes checadas en las últimas dos semanas.</div>';
   const sem=ts.filter(t=>t.fecha>=d).reduce((x,t)=>x+(t.horas||0),0);
   return '<div class="tiles"><div class="tile"><div class="v">'+fmtH(sem)+'</div><div class="l">trabajadas esta semana</div></div></div><div class="card"><h2>Últimas dos semanas</h2><ul class="list">'+
@@ -371,8 +444,9 @@ function userModal(u){
 /* ---------- acciones ---------- */
 const A={
   close:closeModal,
+  "cola-descartar":async t=>{if(!confirm("¿Descartar esta checada? Ya no se va a subir."))return;const cid=t.dataset.id;await colaDel(cid);S.cola=S.cola.filter(q=>q.cid!==cid);S.mias=S.mias.filter(r=>r.cid!==cid);render()},
   menu:()=>{const m=$("#menu");m.hidden=!m.hidden},
-  salir:async()=>{const t=TOKEN;salir();try{await rawApi("logout",t)}catch(e){}},
+  salir:async()=>{if(S.cola.length&&!confirm("Tienes checadas sin subir. Si sales, se van a subir hasta que vuelvas a entrar con tu usuario en este celular. ¿Salir de todos modos?"))return;const t=TOKEN;salir();try{await rawApi("logout",t)}catch(e){}},
   clave:()=>{openModal('<h2>Cambiar contraseña</h2><form id="pw-form"><label class="f">Contraseña actual<input class="inp" type="password" name="a" autocomplete="current-password"></label><label class="f">Contraseña nueva<input class="inp" type="password" name="n" autocomplete="new-password"></label></form><p class="err" id="pw-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clave-save">Guardar</button></div>')},
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
@@ -438,12 +512,18 @@ document.addEventListener("submit",async e=>{
     if(pw!==String(f.get("clave2")||"")){S.err="Las contraseñas no coinciden.";render();return}}
   S.busy=true;S.err="";render();
   try{const r=S.setup?await rawApi("setupAdmin",{nombre:String(f.get("nombre")||"").trim(),usuario:u,clave:pw}):await rawApi("login",u,pw);
-    TOKEN=r.token;try{localStorage.setItem(TK,TOKEN)}catch(x){}S.setup=false;S.busy=false;S.screen="loading";render();await cargarInicio()}
+    TOKEN=r.token;try{localStorage.setItem(TK,TOKEN)}catch(x){}S.setup=false;S.busy=false;S.screen="loading";render();try{S.cola=await colaTodo()}catch(x){S.cola=[]}await cargarInicio()}
   catch(x){S.busy=false;S.err=x.message;render()}
 });
 $("#cam").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)checar(f)});
 setInterval(()=>{const c=$("#clk");if(c){const n=new Date();c.textContent=pad(n.getHours())+":"+pad(n.getMinutes())}},5000);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.screen==="app"){gpsStart();api("inicio").then(r=>{S.mias=r.mias||[];S.ultima=r.ultima||null;S.obras=r.obras||S.obras;if(r.usuarios)S.usuarios=r.usuarios;render()}).catch(()=>{})}else if(document.visibilityState==="hidden")gpsStop()});
+async function refrescar(){if(S.screen!=="app")return;await subirCola();try{await cargarInicio()}catch(e){if(e.net){S.offline=true;render()}}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.screen==="app"){gpsStart();refrescar()}else if(document.visibilityState==="hidden")gpsStop()});
+window.addEventListener("online",()=>{S.offline=false;refrescar()});
+window.addEventListener("offline",()=>{S.offline=true;if(S.screen==="app")render()});
+setInterval(()=>{if(S.screen==="app"&&S.cola.length&&!subirCola.busy)subirCola().then(render)},30000);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 arrancar();
 </script>
 </body>
