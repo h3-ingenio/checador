@@ -63,6 +63,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--mu
 .gps i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:4px;background:#bbb}
 .gps.ok i{background:var(--ok)}.gps.warn i{background:var(--warn)}.gps.bad i{background:var(--bad)}
 .gps.bad{color:var(--bad)}
+.link{border:0;background:none;padding:0;color:var(--red);font-weight:700;text-decoration:underline}
 .done{text-align:center;padding:10px 0}
 .done .ck{width:76px;height:76px;border-radius:50%;background:var(--ok);color:#fff;display:grid;place-items:center;margin:0 auto 10px}
 .done h2{font-size:22px;margin:0 0 4px}
@@ -189,20 +190,23 @@ function dist(a1,o1,a2,o2){const R=6371000,r=Math.PI/180,dA=(a2-a1)*r,dO=(o2-o1)
 function obraCerca(){if(!S.pos)return null;let best=null;S.obras.forEach(o=>{if(!o.activa||(!o.lat&&!o.lng))return;const d=dist(S.pos.lat,S.pos.lng,o.lat,o.lng);if(!best||d<best.d)best={o,d}});return best}
 function gpsHtml(){
   const o=S.obras.find(x=>x.id===S.obraSel);
-  if(S.gpsErr&&!S.pos)return '<div class="gps bad" id="gps"><i></i><span>'+esc(S.gpsErr)+' Puedes checar igual, pero quedará marcado sin ubicación.</span></div>';
-  if(!S.pos)return '<div class="gps" id="gps"><i></i><span>Buscando tu ubicación</span></div>';
+  if(S.gpsErr&&!S.pos)return '<div class="gps bad" id="gps"><i></i><span>'+esc(S.gpsErr)+' Sin ubicación no se puede checar. <button class="link" data-act="gps-ayuda">¿Cómo la activo?</button></span></div>';
+  if(!S.pos)return '<div class="gps" id="gps"><i></i><span>Buscando tu ubicación. Para checar necesitas tener la ubicación activada.</span></div>';
   const p=Math.round(S.pos.precision);
+  if(p>PREC_MAX)return '<div class="gps bad" id="gps"><i></i><span>Tu ubicación no es precisa ('+fmtM(p)+'). Activa la ubicación precisa del celular para poder checar. <button class="link" data-act="gps-ayuda">¿Cómo la activo?</button></span></div>';
   if(o&&(o.lat||o.lng)){const d=dist(S.pos.lat,S.pos.lng,o.lat,o.lng);const dentro=d<=o.radio;
     return '<div class="gps '+(dentro?"ok":"warn")+'" id="gps"><i></i><span>'+(dentro?"Estás en la obra":"Estás a "+fmtM(d)+" de la obra")+' · precisión '+p+' m'+(dentro?"":". Si checas aquí, quedará marcado fuera del radio.")+'</span></div>'}
   return '<div class="gps ok" id="gps"><i></i><span>Ubicación lista · precisión '+p+' m'+(o?". Esta obra todavía no tiene ubicación guardada.":"")+'</span></div>';
 }
-function paintGps(){const g=$("#gps");if(g)g.outerHTML=gpsHtml();autoObra()}
+function paintGps(){const g=$("#gps");if(g)g.outerHTML=gpsHtml();const ok=gpsOk();if(paintGps.ok!==ok&&S.screen==="app"&&S.tab==="checar"&&!S.done&&!S.sending){paintGps.ok=ok;const sel=$("#obra");if(!(sel&&document.activeElement===sel))render()}autoObra()}
 function autoObra(){
   if(S.obraSel&&S.obras.some(o=>o.id===S.obraSel&&o.activa)&&S.obraFija)return;
   const toca=tocaSalida();
   if(toca&&S.ultima&&S.obras.some(o=>o.id===S.ultima.obraId)){if(S.obraSel!==S.ultima.obraId){S.obraSel=S.ultima.obraId;const s=$("#obra");if(s)s.value=S.obraSel}return}
   const c=obraCerca();if(c&&c.d<=c.o.radio*1.5&&S.obraSel!==c.o.id){S.obraSel=c.o.id;const s=$("#obra");if(s){s.value=S.obraSel;const g=$("#gps");if(g)g.outerHTML=gpsHtml()}}
 }
+const PREC_MAX=300;
+function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=PREC_MAX)}
 function tocaSalida(){const u=S.ultima;return !!(u&&u.tipo==="entrada"&&Date.now()-new Date(u.ts).getTime()<20*3600e3)}
 
 /* ---------- foto ---------- */
@@ -216,7 +220,8 @@ async function checar(file){
   try{
     const im=await loadImg(file);const full=scaleTo(im,800,0.72);let th=scaleTo(im,160,0.6);
     await esperarGps(12000);
-    const p=S.pos&&Date.now()-S.pos.at<120000?S.pos:null;
+    if(!gpsOk())throw new Error(S.pos&&S.pos.precision>PREC_MAX?"Tu ubicación no es precisa ("+fmtM(S.pos.precision)+"). Activa la ubicación exacta del celular y vuelve a intentar.":"No se pudo leer tu ubicación. Activa la ubicación del celular y dale permiso a esta página.");
+    const p=S.pos;
     const r=await api("checar",{obraId:obra.id,foto:full.split(",")[1],thumb:th,lat:p?p.lat:"",lng:p?p.lng:"",precision:p?p.precision:""});
     try{localStorage.setItem(OK,obra.id)}catch(e){}
     S.ultima=r;S.mias=S.mias.concat([r]);S.done=r;S.sending=false;S.diaRows=null;S.misRows=null;render();
@@ -260,7 +265,7 @@ function checarHtml(){
     '<div class="estado">'+(toca?'Entraste a las <b>'+esc(S.ultima.hora)+'</b> en '+esc(S.ultima.obra)+(S.ultima.fecha!==iso(now)?" ("+fmtD(S.ultima.fecha)+")":"")+'. Te toca checar la salida.':S.mias.length?"Te toca checar la entrada.":"Todavía no has checado hoy.")+'</div>';
   if(!activas.length)return h+'<p class="empty">Todavía no hay obras dadas de alta. '+(isAdmin()?'Agrégalas en la pestaña Obras.':'Avísale al administrador.')+'</p></div>';
   h+='<label class="f" style="margin-bottom:12px">Obra<select class="sel" id="obra" data-act-change="obra"><option value="">Elige la obra</option>'+activas.map(o=>'<option value="'+esc(o.id)+'"'+(S.obraSel===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select></label>'+
-    '<button class="big'+(toca?" salida":"")+'" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending?'<span class="spin"></span> Enviando':(toca?"Checar salida":"Checar entrada")+'<small>Se abre la cámara para tomarte una selfie</small>')+'</button>'+gpsHtml()+'</div>';
+    '<button class="big'+(toca?" salida":"")+'" data-act="checar"'+(S.sending?" disabled":"")+(gpsOk()||S.sending?"":' style="opacity:.6"')+'>'+(S.sending?'<span class="spin"></span> Enviando':(toca?"Checar salida":"Checar entrada")+'<small>'+(gpsOk()?"Se abre la cámara para tomarte una selfie":"Primero activa tu ubicación")+'</small>')+'</button>'+gpsHtml()+'</div>';
   return h+misHoyHtml();
 }
 function misHoyHtml(){
@@ -372,7 +377,14 @@ const A={
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
   tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte")S.rRows=null;if(S.tab==="mias")S.misRows=null;render();window.scrollTo(0,0)},
-  checar:()=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}const c=$("#cam");c.value="";c.click()},
+  checar:()=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}
+    if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
+    const c=$("#cam");c.value="";c.click()},
+  "gps-ayuda":()=>openModal('<h2>Activa tu ubicación</h2><p>Para checar, la página necesita saber dónde estás. Sin ubicación no se registra la checada.</p>'+
+    '<p><b>iPhone</b><br>Ajustes, Privacidad y seguridad, Localización: que esté activada. Luego, en la misma pantalla, entra a Safari (o al navegador que uses), elige "Al usar la app" y prende "Ubicación exacta".</p>'+
+    '<p><b>Android</b><br>Baja la barra de arriba y prende Ubicación. En Chrome, toca el candado junto a la dirección, entra a Permisos y pon Ubicación en "Permitir".</p>'+
+    '<p class="hint">Si ya lo hiciste, recarga la página y acepta cuando te pregunte por la ubicación.</p><div class="acts"><button class="btn" data-act="close">Cerrar</button><button class="btn primary" data-act="recargar">Recargar</button></div>'),
+  recargar:()=>location.reload(),
   "done-ok":()=>{S.done=null;render()},
   "dia-hoy":()=>{S.dia=iso(new Date());S.diaRows=null;render()},
   "recargar-dia":()=>{S.diaRows=null;render()},
