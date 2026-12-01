@@ -108,6 +108,8 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
+.crew li{gap:10px}.crew .crew-ck{width:20px;height:20px;flex:none}.crew-img img,.crew-img .ph{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#ddd;display:block}.crew-bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:520px){.crew li{flex-wrap:wrap}.crew-bt{width:100%;padding-left:84px;justify-content:flex-start}}
 .refbox{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:10px;padding:10px}.refbox img,.refbox .ph{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#ddd;flex:none}
 .mbox img.full{width:100%;border-radius:10px;background:#eee;min-height:200px;display:block}
 @media (min-width:640px){.modal{align-items:center}}
@@ -455,16 +457,33 @@ function miasHtml(){
 function obrasHtml(){
   const l=S.obras;
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Obras</h2><button class="btn primary" data-act="obra-new">Nueva obra</button></div>'+
-    '<p class="hint">Para cada obra guarda la ubicación y el radio. Si alguien checa más lejos que el radio, su checada queda marcada.</p>'+
-    (l.length?'<ul class="list">'+l.map(o=>'<li class="'+(o.activa?"":"off")+'"><div class="grow"><b>'+esc(o.nombre)+'</b><div class="sub">'+(o.lat||o.lng?'<a href="https://maps.google.com/?q='+o.lat+','+o.lng+'" target="_blank" rel="noopener">Ver en el mapa</a> · radio '+o.radio+' m':'<span style="color:var(--warn)">Sin ubicación</span>')+(o.activa?"":" · desactivada")+'</div></div><button class="btn sm" data-act="obra-edit" data-id="'+esc(o.id)+'">Editar</button></li>').join("")+'</ul>':'<p class="empty">Todavía no hay obras.</p>')+'</div>';
+    '<p class="hint">Para cada obra guarda la ubicación. El radio es de 100 m para todas: si alguien checa más lejos, su checada queda marcada.</p>'+
+    (l.length?'<ul class="list">'+l.map(o=>'<li class="'+(o.activa?"":"off")+'"><div class="grow"><b>'+esc(o.nombre)+'</b><div class="sub">'+(o.lat||o.lng?'<a href="https://maps.google.com/?q='+o.lat+','+o.lng+'" target="_blank" rel="noopener">Ver en el mapa</a> · radio '+o.radio+' m':'<span style="color:var(--warn)">Sin ubicación</span>')+(o.activa?"":" · desactivada")+'</div><div class="sub">'+crewTxt(o.id)+'</div></div><button class="btn sm" data-act="crew" data-id="'+esc(o.id)+'">Personal y caras</button><button class="btn sm" data-act="obra-edit" data-id="'+esc(o.id)+'">Editar</button></li>').join("")+'</ul>':'<p class="empty">Todavía no hay obras.</p>')+'</div>';
 }
+function crewTxt(oid){const c=S.usuarios.filter(u=>u.activo&&(u.obras||[]).includes(oid));if(!c.length)return '<span style="color:var(--warn)">Sin personal asignado</span>';const sin=c.filter(u=>!u.tieneRef).length;return c.length+(c.length===1?" persona":" personas")+(sin?' · <span style="color:var(--warn)">'+sin+" sin foto de cara</span>":" · todas con foto de cara")}
+function crewModal(oid){
+  const o=S.obras.find(x=>x.id===oid);if(!o)return;
+  const en=u=>(u.obras||[]).includes(oid);
+  const us=S.usuarios.filter(u=>u.activo).slice().sort((a,b)=>(en(b)-en(a))||String(a.nombre).localeCompare(b.nombre));
+  S.refCache=S.refCache||{};
+  openModal('<h2>Personal de '+esc(o.nombre)+'</h2><p class="hint">Marca quién trabaja en esta obra y carga su foto de cara. La foto va de frente, sin lentes oscuros ni casco, con buena luz y solo la cara de esa persona. Antes de subirla, la persona debe firmar el consentimiento.</p>'+
+    '<p id="ref-msg" class="hint" style="margin:0 0 6px;color:var(--ink);font-weight:600"></p>'+
+    (us.length?'<ul class="list crew">'+us.map(u=>'<li><input type="checkbox" class="crew-ck" value="'+esc(u.id)+'"'+(en(u)?" checked":"")+' aria-label="'+esc(u.nombre)+' trabaja en esta obra"><span class="crew-img" id="ref-img-'+esc(u.id)+'">'+(S.refCache[u.id]?'<img src="'+esc(S.refCache[u.id])+'" alt="">':'<span class="ph"></span>')+'</span><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub" id="ref-st-'+esc(u.id)+'">'+refSt(u)+'</div></div><span class="crew-bt" id="ref-bt-'+esc(u.id)+'">'+refBt(u)+'</span></li>').join("")+'</ul>':'<p class="empty">Todavía no hay usuarios.</p>')+
+    '<div class="acts"><button class="btn" data-act="crew-nuevo" data-id="'+esc(oid)+'" style="margin-right:auto">Nuevo trabajador</button><button class="btn" data-act="close">Cerrar</button><button class="btn primary" data-act="crew-save" data-id="'+esc(oid)+'">Guardar personal</button></div>');
+  const pend=us.filter(u=>u.tieneRef&&!S.refCache[u.id]);let i=0;
+  const sig=async()=>{while(i<pend.length){const u=pend[i++];try{const d=await api("fotoRef",u.id);if(d){S.refCache[u.id]=d;const w=$("#ref-img-"+u.id);if(w)w.innerHTML='<img src="'+esc(d)+'" alt="">'}}catch(e){}}};
+  sig();sig();sig();
+}
+function refSt(u){return esc(ROL[u.rol]||u.rol)+' · '+(u.tieneRef?'con foto de cara':'<span style="color:var(--warn)">sin foto de cara</span>')}
+function refBt(u){return '<button class="btn sm" data-act="ref-elegir" data-id="'+esc(u.id)+'">'+(u.tieneRef?"Cambiar foto":"Subir foto")+'</button>'+(u.tieneRef?' <button class="btn sm" data-act="ref-quitar" data-id="'+esc(u.id)+'">Quitar</button>':"")}
+function refPintar(uid){const u=S.usuarios.find(x=>x.id===uid);if(!u)return;const st=$("#ref-st-"+uid),bt=$("#ref-bt-"+uid),im=$("#ref-img-"+uid);if(st)st.innerHTML=refSt(u);if(bt)bt.innerHTML=refBt(u);if(im)im.innerHTML=S.refCache&&S.refCache[uid]?'<img src="'+esc(S.refCache[uid])+'" alt="">':'<span class="ph"></span>'}
 function obraModal(o){
-  const v=o||{nombre:"",lat:"",lng:"",radio:200,activa:true};
+  const v=o||{nombre:"",lat:"",lng:"",radio:100,activa:true};
   openModal('<h2>'+(o?"Editar obra":"Nueva obra")+'</h2><form id="obra-form" autocomplete="off">'+
     '<label class="f">Nombre<input class="inp" name="nombre" value="'+esc(v.nombre)+'" placeholder="Casa de Justicia Acatlán"></label>'+
     '<div><label class="f">Ubicación<input class="inp" name="coords" id="coords" value="'+(v.lat||v.lng?v.lat+", "+v.lng:"")+'" placeholder="Pega coordenadas o un enlace de Google Maps"></label>'+
     '<div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="aqui">'+ICON.pin+' Usar mi ubicación actual</button><span class="hint" id="coords-msg" style="margin:0"></span></div></div>'+
-    '<label class="f">Radio en metros<input class="inp" name="radio" type="number" min="30" max="5000" step="10" inputmode="numeric" value="'+esc(v.radio)+'"></label>'+
+    '<p class="hint" style="margin:0">Radio de la obra: 100 m. Es fijo para todas las obras.</p>'+
     (o?'<label class="row" style="font-size:14px"><input type="checkbox" name="activa"'+(v.activa?" checked":"")+'> Activa (si la desmarcas, ya no aparece para checar)</label>':"")+
     '</form><p class="err" id="of-err"></p><div class="acts">'+(o?'<button class="btn" data-act="obra-del" data-id="'+esc(o.id)+'" style="margin-right:auto;color:var(--bad)">Borrar</button>':"")+'<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="obra-save" data-id="'+esc(o?o.id:"")+'">Guardar</button></div>');
 }
@@ -490,7 +509,7 @@ function usuariosHtml(){
     '<p class="hint">Un trabajador solo checa y ve sus propias checadas. Un supervisor además ve la asistencia y el reporte de todos. El administrador también da de alta obras y usuarios.</p>'+
     '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.activo?"":" · desactivado")+(u.tieneRef?" · con foto de cara":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
 }
-function userModal(u){
+function userModal(u,obraId){
   const v=u||{rol:"trabajador",activo:true};
   openModal('<h2>'+(u?"Editar usuario":"Nuevo usuario")+'</h2><form id="user-form" autocomplete="off">'+
     '<label class="f">Nombre completo<input class="inp" name="nombre" value="'+esc(v.nombre||"")+'"></label>'+
@@ -498,8 +517,8 @@ function userModal(u){
     '<label class="f">'+(u?"Contraseña nueva (déjala vacía para no cambiarla)":"Contraseña")+'<input class="inp" name="clave" type="text" autocomplete="new-password" placeholder="mínimo 4 caracteres"></label>'+
     '<label class="f">Rol<select class="sel" name="rol">'+["trabajador","supervisor","admin"].map(r=>'<option value="'+r+'"'+(v.rol===r?" selected":"")+'>'+({trabajador:"Trabajador: solo checa",supervisor:"Supervisor: ve la asistencia de todos",admin:"Administrador: además maneja obras y usuarios"})[r]+'</option>').join("")+'</select></label>'+
     (u?'<label class="row" style="font-size:14px"><input type="checkbox" name="activo"'+(v.activo?" checked":"")+'> Activo (si lo desmarcas, ya no puede entrar)</label>':"")+
-    '</form>'+(u?'<div style="margin-top:14px"><div class="f" style="font-size:13px;color:var(--muted);font-weight:600;margin-bottom:6px">Foto para reconocer su cara</div><div class="refbox"><span id="ref-img">'+(u.tieneRef?'<span class="ph"></span>':'<span class="ph"></span>')+'</span><div style="flex:1"><div id="ref-msg" class="hint" style="margin:0 0 8px">'+(u.tieneRef?"Ya tiene foto registrada.":"Todavía no tiene foto. Sin ella su cara no se revisa.")+'</div><button type="button" class="btn sm" data-act="ref-elegir" data-id="'+esc(u.id)+'">'+(u.tieneRef?"Cambiar foto":"Tomar o subir foto")+'</button></div></div><p class="hint" style="margin:6px 0 0">Una foto de frente, sin lentes oscuros ni casco, con buena luz y solo su cara.</p></div>':'<p class="hint" style="margin-top:12px">Después de crear el usuario, ábrelo otra vez para agregarle su foto de cara.</p>')+
-    '<p class="err" id="uf-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="user-save" data-id="'+esc(u?u.id:"")+'">'+(u?"Guardar":"Crear usuario")+'</button></div>');
+    '</form><p class="hint" style="margin-top:12px">La foto de la cara se carga en Obras, con el botón "Personal y caras" de la obra donde trabaja.</p>'+
+    '<p class="err" id="uf-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="user-save" data-id="'+esc(u?u.id:"")+'" data-obra="'+esc(obraId||"")+'">'+(u?"Guardar":"Crear usuario")+'</button></div>');
 }
 
 /* ---------- acciones ---------- */
@@ -542,7 +561,7 @@ const A={
       e=>{m.textContent=e.code===1?"No diste permiso de ubicación.":"No se pudo obtener la ubicación."},{enableHighAccuracy:true,timeout:20000,maximumAge:0})},
   "obra-save":async t=>{const f=new FormData($("#obra-form"));const err=$("#of-err");const raw=String(f.get("coords")||"").trim();const c=raw?parseCoords(raw):null;
     if(raw&&!c){err.textContent="No entendí la ubicación. Pega algo como 19.0414, -98.2063 o un enlace de Google Maps que tenga las coordenadas.";return}
-    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),lat:c?c.lat:"",lng:c?c.lng:"",radio:Number(f.get("radio"))||200,activa:t.dataset.id?!!f.get("activa"):true};
+    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),lat:c?c.lat:"",lng:c?c.lng:"",radio:100,activa:t.dataset.id?!!f.get("activa"):true};
     if(!p.nombre){err.textContent="Escribe el nombre.";return}
     t.disabled=true;err.textContent="Guardando";try{S.obras=await api("guardarObra",p);closeModal();render();toast("Obra guardada.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "obra-del":async t=>{if(!confirm("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
@@ -553,13 +572,19 @@ const A={
     try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "aws-probar":async t=>{t.disabled=true;const m=$("#aws-msg");m.textContent="Probando";try{await api("probarAws");m.innerHTML='<span class="tag ok">Conexión correcta</span>'}catch(e){m.textContent=e.message}t.disabled=false},
   "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
-  "user-edit":t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);userModal(u);if(u&&u.tieneRef)api("fotoRef",u.id).then(d=>{const w=$("#ref-img");if(w&&d)w.innerHTML='<img src="'+esc(d)+'" alt="Foto registrada">'}).catch(()=>{})},
+  "user-edit":t=>userModal(S.usuarios.find(x=>x.id===t.dataset.id)),
+  crew:t=>crewModal(t.dataset.id),
+  "crew-nuevo":t=>{const oid=t.dataset.id;closeModal();userModal(null,oid)},
+  "crew-save":async t=>{const oid=t.dataset.id;const ids=[...document.querySelectorAll(".crew-ck")].filter(c=>c.checked).map(c=>c.value);t.disabled=true;
+    try{S.usuarios=await api("asignarObra",oid,ids);closeModal();render();toast("Personal guardado.")}catch(e){t.disabled=false;toast(e.message)}},
+  "ref-quitar":async t=>{const uid=t.dataset.id;const u=S.usuarios.find(x=>x.id===uid);if(!confirm("¿Quitar la foto de cara de "+(u?u.nombre:"esta persona")+"? Se borra y su cara ya no se revisa al checar."))return;
+    const msg=$("#ref-msg");t.disabled=true;try{S.usuarios=await api("quitarFotoRef",uid);if(S.refCache)delete S.refCache[uid];if(S.me&&uid===S.me.id){S.me.refDesc=null;S.me.tieneRef=false}refPintar(uid);if(msg)msg.textContent="Se quitó la foto de "+(u?u.nombre:"la persona")+".";render()}catch(e){t.disabled=false;toast(e.message)}},
   "user-save":async t=>{const f=new FormData($("#user-form"));const err=$("#uf-err");
-    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),usuario:String(f.get("usuario")||"").trim().toLowerCase(),clave:String(f.get("clave")||""),rol:String(f.get("rol")||"trabajador"),activo:t.dataset.id?!!f.get("activo"):true};
+    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),usuario:String(f.get("usuario")||"").trim().toLowerCase(),clave:String(f.get("clave")||""),rol:String(f.get("rol")||"trabajador"),activo:t.dataset.id?!!f.get("activo"):true,obraId:t.dataset.obra||""};
     if(!p.nombre||!p.usuario){err.textContent="Escribe el nombre y el usuario.";return}
     if(!/^[a-z0-9._-]{3,30}$/.test(p.usuario)){err.textContent="El usuario debe tener de 3 a 30 letras sin acentos, números, punto o guion.";return}
     if((!p.id||p.clave)&&p.clave.length<4){err.textContent="La contraseña debe tener al menos 4 caracteres.";return}
-    t.disabled=true;err.textContent="Guardando";try{S.usuarios=await api("guardarUsuario",p);closeModal();render();toast(p.id?"Usuario actualizado.":"Usuario creado.")}catch(e){t.disabled=false;err.textContent=e.message}}
+    t.disabled=true;err.textContent="Guardando";try{S.usuarios=await api("guardarUsuario",p);closeModal();render();toast(p.id?"Usuario actualizado.":"Usuario creado.");if(p.obraId)crewModal(p.obraId)}catch(e){t.disabled=false;err.textContent=e.message}}
 };
 document.addEventListener("click",e=>{
   const menu=$("#menu");if(menu&&!menu.hidden&&!e.target.closest("#menu")&&!e.target.closest('[data-act="menu"]'))menu.hidden=true;
@@ -586,12 +611,12 @@ document.addEventListener("submit",async e=>{
 });
 $("#cam").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)checar(f)});
 $("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];const uid=e.target.dataset.id;if(!f||!uid)return;
-  const msg=$("#ref-msg");const say=m=>{if(msg)msg.textContent=m};
+  const msg=$("#ref-msg");const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";const say=m=>{if(msg)msg.textContent=(nom?nom+": ":"")+m};
   try{say("Buscando la cara en la foto");const im=await loadImg(f);const full=scaleTo(im,800,0.8);const r=await conTiempo(faDesc(await imgDe(full)),40000);
     if(!r){say("No encontré una cara en esa foto. Usa otra de frente y con buena luz.");return}
     if(r.n>1){say("En la foto hay "+r.n+" caras. Usa una donde salga solo la persona.");return}
     say("Guardando");const dd=r.desc.map(x=>Math.round(x*10000)/10000);S.usuarios=await api("guardarFotoRef",{userId:uid,foto:full.split(",")[1],desc:dd});if(S.me&&uid===S.me.id){S.me.refDesc=dd;S.me.tieneRef=true}
-    const w=$("#ref-img");if(w)w.innerHTML='<img src="'+esc(full)+'" alt="Foto registrada">';say("Foto guardada. Desde ahora su cara se revisa al checar.");render()}
+    S.refCache=S.refCache||{};S.refCache[uid]=full;refPintar(uid);say("Foto guardada. Desde ahora su cara se revisa al checar.");render()}
   catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}});
 /* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
 function precargarCaras(){if(S.me&&S.me.refDesc&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
