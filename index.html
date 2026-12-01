@@ -107,6 +107,8 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox h2{font-size:20px}
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
+.refbox{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:10px;padding:10px}.refbox img,.refbox .ph{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#ddd;flex:none}
 .mbox img.full{width:100%;border-radius:10px;background:#eee;min-height:200px;display:block}
 @media (min-width:640px){.modal{align-items:center}}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(120px);background:#1b1718;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;transition:transform .25s;z-index:30;max-width:calc(100% - 32px)}
@@ -126,6 +128,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 <body>
 <div id="app"><div class="loading">Cargando</div></div>
 <input type="file" id="cam" accept="image/*" capture="user" hidden>
+<input type="file" id="ref-in" accept="image/*" hidden>
 <div class="modal" id="modal" hidden><div class="mbox" id="mbox"></div></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -165,6 +168,43 @@ function openModal(h){$("#mbox").innerHTML=h;$("#modal").hidden=false}
 function closeModal(){$("#modal").hidden=true;$("#mbox").innerHTML=""}
 const veTodo=()=>S.me&&(S.me.rol==="admin"||S.me.rol==="supervisor");
 const isAdmin=()=>S.me&&S.me.rol==="admin";
+
+
+/* ---------- reconocimiento de cara en el celular ---------- */
+const FA_BASE="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/";
+const CARA_MAX=0.55;
+let faReady=null;
+function faLoad(){
+  if(faReady)return faReady;
+  faReady=new Promise((res,rej)=>{if(window.faceapi)return res();const sc=document.createElement("script");sc.src=FA_BASE+"dist/face-api.js";sc.crossOrigin="anonymous";sc.onload=res;sc.onerror=()=>rej(new Error("No se pudo cargar el reconocimiento de cara."));document.head.appendChild(sc)})
+    .then(async()=>{const m=FA_BASE+"model/";await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(m),faceapi.nets.faceLandmark68TinyNet.loadFromUri(m),faceapi.nets.faceRecognitionNet.loadFromUri(m)])})
+    .catch(e=>{faReady=null;throw e});
+  return faReady;
+}
+/* regresa el descriptor de la cara más grande de la imagen, o null si no hay cara */
+async function faDesc(img){
+  await faLoad();
+  const opts=new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.4});
+  const all=await faceapi.detectAllFaces(img,opts).withFaceLandmarks(true).withFaceDescriptors();
+  if(!all.length)return null;
+  all.sort((a,b)=>b.detection.box.area-a.detection.box.area);
+  return {desc:Array.from(all[0].descriptor),n:all.length};
+}
+function conTiempo(pr,ms){return Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("tiempo")),ms))])}
+/* compara la selfie con la foto de referencia del usuario */
+async function revisarCaraTel(img){
+  if(!S.me||!Array.isArray(S.me.refDesc))return {estado:"sinref"};
+  try{const r=await conTiempo(faDesc(img),25000);
+    if(!r)return {estado:"sincara"};
+    const d=faceapi.euclideanDistance(r.desc,S.me.refDesc);
+    return {estado:d<=CARA_MAX?"ok":"no",dist:Math.round(d*1000)/1000};
+  }catch(e){return {estado:"norev"}}
+}
+function imgDe(dataUrl){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error("img"));im.src=dataUrl})}
+const CARA_TXT={no:"Cara no coincide",sincara:"No se vio la cara",sinref:"Sin foto de referencia",norev:"Cara sin revisar"};
+function caraTag(r,pref){if(!r||!r.cara||r.cara==="ok"||r.cara==="sinref"||r.cara==="norev")return "";
+  const pct=r.caraAws!==""&&r.caraAws!=null?" ("+Math.round(r.caraAws)+"%)":"";
+  return '<span class="tag '+(r.cara==="no"?"bad":"warn")+'">'+(pref?pref+": ":"")+CARA_TXT[r.cara].toLowerCase()+pct+'</span>'}
 
 /* ---------- cola de checadas sin internet (se guarda en el celular) ---------- */
 const dist0=(a,b,c,d)=>dist(a,b,c,d);
@@ -228,7 +268,7 @@ async function cargarInicio(){
   aplicarCola();
   if(S.screen!=="app"){S.screen="app";S.tab="checar"}
   if(!S.obraSel){let k="";try{k=localStorage.getItem(OK)||""}catch(e){}S.obraSel=k}
-  render();gpsStart();
+  render();gpsStart();precargarCaras();
   if(S.cola.length)subirCola();
 }
 function salir(silencioso){TOKEN="";try{localStorage.removeItem(TK);localStorage.removeItem(IK)}catch(e){}S.me=null;S.screen="login";S.diaRows=S.rRows=S.misRows=null;gpsStop();if(!silencioso)render()}
@@ -277,15 +317,17 @@ async function checar(file){
   S.sending=true;render();
   try{
     const im=await loadImg(file);const full=scaleTo(im,800,0.72);let th=scaleTo(im,160,0.6);
+    let cara={estado:"sinref"};
+    if(S.me.refDesc){S.sendMsg="Revisando tu cara";render();cara=await revisarCaraTel(await imgDe(full));S.sendMsg="";render()}
     await esperarGps(12000);
     if(!gpsOk())throw new Error(S.pos&&S.pos.precision>PREC_MAX?"Tu ubicación no es precisa ("+fmtM(S.pos.precision)+"). Activa la ubicación exacta del celular y vuelve a intentar.":"No se pudo leer tu ubicación. Activa la ubicación del celular y dale permiso a esta página.");
     const p=S.pos;const now=new Date();
     const tipo=tocaSalida()?"salida":"entrada";
     let dist="",fuera="";if(obra.lat||obra.lng){dist=Math.round(dist0(p.lat,p.lng,obra.lat,obra.lng));fuera=dist>obra.radio}
     const local={id:"",cid:"",fecha:iso(now),ts:now.toISOString(),hora:pad(now.getHours())+":"+pad(now.getMinutes()),userId:S.me.id,nombre:S.me.nombre,obraId:obra.id,obra:obra.nombre,tipo,
-      lat:p.lat,lng:p.lng,precision:p.precision,distancia:dist,fuera,pendiente:true};
+      lat:p.lat,lng:p.lng,precision:p.precision,distancia:dist,fuera,pendiente:true,cara:cara.estado,caraTel:cara.dist==null?"":cara.dist,caraAws:""};
     const cid=(crypto.randomUUID?crypto.randomUUID():uidLargo());local.cid=cid;
-    const q={cid,ts:now.getTime(),userId:S.me.id,local,payload:{cid,ts:now.toISOString(),obraId:obra.id,foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision}};
+    const q={cid,ts:now.getTime(),userId:S.me.id,local,payload:{cid,ts:now.toISOString(),obraId:obra.id,foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision,cara:{estado:cara.estado,dist:cara.dist==null?"":cara.dist}}};
     await colaPut(q);S.cola.push(q);
     try{localStorage.setItem(OK,obra.id)}catch(e){}
     S.ultima=local;S.mias=S.mias.concat([local]);
@@ -300,13 +342,13 @@ function render(){
   const app=$("#app");
   if(S.screen==="loading"){app.innerHTML='<div class="loading">Cargando</div>';return}
   if(S.screen==="login"){app.innerHTML=loginHtml();const f=document.querySelector(".login input");if(f&&!document.activeElement.closest(".login"))f.focus();return}
-  const tabs=[["checar","Checar"]].concat(veTodo()?[["hoy","Asistencia del día"],["reporte","Reporte"]]:[["mias","Mis checadas"]]).concat(isAdmin()?[["obras","Obras"],["usuarios","Usuarios"]]:[]);
+  const tabs=[["checar","Checar"]].concat(veTodo()?[["hoy","Asistencia del día"],["reporte","Reporte"]]:[["mias","Mis checadas"]]).concat(isAdmin()?[["obras","Obras"],["usuarios","Usuarios"],["ajustes","Ajustes"]]:[]);
   if(!tabs.some(t=>t[0]===S.tab))S.tab="checar";
   let h='<header class="top"><div class="wm"><b>H3</b><span>CHECADOR<br>DE ASISTENCIA</span></div><div class="who"><b>'+esc(S.me.nombre)+'</b>'+esc(ROL[S.me.rol]||"")+'</div><button class="icon-btn" data-act="menu" aria-label="Opciones">'+ICON.dots+'</button></header>'+
     '<div class="menu" id="menu" hidden><button data-act="clave">Cambiar contraseña</button><button data-act="salir">Salir</button></div>';
   h+=netbarHtml();
   if(tabs.length>1)h+='<nav class="tabs">'+tabs.map(t=>'<button class="'+(S.tab===t[0]?"on":"")+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>').join("")+'</nav>';
-  h+='<main>'+(S.tab==="checar"?checarHtml():S.tab==="hoy"?hoyHtml():S.tab==="reporte"?reporteHtml():S.tab==="mias"?miasHtml():S.tab==="obras"?obrasHtml():usuariosHtml())+'</main>';
+  h+='<main>'+(S.tab==="checar"?checarHtml():S.tab==="hoy"?hoyHtml():S.tab==="reporte"?reporteHtml():S.tab==="mias"?miasHtml():S.tab==="obras"?obrasHtml():S.tab==="ajustes"?ajustesHtml():usuariosHtml())+'</main>';
   app.innerHTML=h;
   if(S.tab==="checar"&&!S.done&&S.pos)autoObra();
 }
@@ -327,6 +369,8 @@ function checarHtml(){
     return '<div class="card done"><div class="ck">'+ICON.check+'</div><h2>'+(r.tipo==="salida"?"Salida":"Entrada")+(r.pendiente?' guardada':' registrada')+'</h2><p style="margin:0;font-size:17px"><b>'+esc(r.hora)+'</b> en '+esc(r.obra)+'</p>'+
       (r.fuera===true?'<div class="warnbox">Checaste a '+fmtM(r.distancia)+' de la obra. Tu checada quedó registrada y marcada como fuera del radio.</div>':"")+
       (sinGps?'<div class="warnbox">No se pudo leer tu ubicación. Tu checada quedó registrada y marcada sin ubicación.</div>':"")+
+      (r.cara==="no"?'<div class="warnbox">Tu cara no coincidió con tu foto registrada. La checada quedó registrada y marcada para que la revise tu supervisor.</div>':"")+
+      (r.cara==="sincara"?'<div class="warnbox">No se vio bien tu cara en la foto. La checada quedó registrada y marcada. La próxima vez tómate la selfie de frente y con buena luz.</div>':"")+
       (r.pendiente?'<div class="warnbox">No hay internet. La checada quedó guardada en este celular con la hora y la ubicación de ahora, y se va a subir sola cuando vuelva la conexión. No borres los datos del navegador ni cierres sesión mientras tanto.</div>':"")+
       '<div style="margin-top:16px"><button class="btn primary" data-act="done-ok" style="width:100%;padding:13px">Listo</button></div></div>'+misHoyHtml()}
   const activas=S.obras.filter(o=>o.activa);
@@ -334,7 +378,7 @@ function checarHtml(){
     '<div class="estado">'+(toca?'Entraste a las <b>'+esc(S.ultima.hora)+'</b> en '+esc(S.ultima.obra)+(S.ultima.fecha!==iso(now)?" ("+fmtD(S.ultima.fecha)+")":"")+'. Te toca checar la salida.':S.mias.length?"Te toca checar la entrada.":"Todavía no has checado hoy.")+'</div>';
   if(!activas.length)return h+'<p class="empty">Todavía no hay obras dadas de alta. '+(isAdmin()?'Agrégalas en la pestaña Obras.':'Avísale al administrador.')+'</p></div>';
   h+='<label class="f" style="margin-bottom:12px">Obra<select class="sel" id="obra" data-act-change="obra"><option value="">Elige la obra</option>'+activas.map(o=>'<option value="'+esc(o.id)+'"'+(S.obraSel===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select></label>'+
-    '<button class="big'+(toca?" salida":"")+'" data-act="checar"'+(S.sending?" disabled":"")+(gpsOk()||S.sending?"":' style="opacity:.6"')+'>'+(S.sending?'<span class="spin"></span> Enviando':(toca?"Checar salida":"Checar entrada")+'<small>'+(gpsOk()?"Se abre la cámara para tomarte una selfie":"Primero activa tu ubicación")+'</small>')+'</button>'+gpsHtml()+'</div>';
+    '<button class="big'+(toca?" salida":"")+'" data-act="checar"'+(S.sending?" disabled":"")+(gpsOk()||S.sending?"":' style="opacity:.6"')+'>'+(S.sending?'<span class="spin"></span> '+(S.sendMsg||"Enviando"):(toca?"Checar salida":"Checar entrada")+'<small>'+(gpsOk()?"Se abre la cámara para tomarte una selfie":"Primero activa tu ubicación")+'</small>')+'</button>'+gpsHtml()+'</div>';
   return h+misHoyHtml();
 }
 function misHoyHtml(){
@@ -342,7 +386,7 @@ function misHoyHtml(){
   if(!l.length)return "";
   return '<div class="card"><h2>Tus checadas de hoy</h2><ul class="mine">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;color:var(--muted)">'+esc(r.obra)+'</span>'+flags(r)+'</li>').join("")+'</ul></div>';
 }
-function flags(r){return (r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
+function flags(r){return (r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
 
 /* turnos: cada entrada con su salida */
 function turnos(rows){
@@ -361,8 +405,9 @@ function hoyHtml(){
   const rows=S.diaRows;const ts=turnos(rows);
   const personas=new Set(rows.map(r=>r.userId)).size;
   const enObra=ts.filter(t=>t.e&&!t.s).length;
+  const caraNo=rows.filter(r=>r.cara==="no"||r.cara==="sincara").length;
   const fuera=rows.filter(r=>r.fuera===true).length,sinGps=rows.filter(r=>r.lat===""||r.lat==null).length;
-  h+='<div class="tiles"><div class="tile"><div class="v">'+personas+'</div><div class="l">personas checaron</div></div><div class="tile"><div class="v">'+enObra+'</div><div class="l">'+(dia===iso(new Date())?"siguen en obra":"sin checar salida")+'</div></div><div class="tile"><div class="v"'+(fuera?' style="color:var(--warn)"':"")+'>'+fuera+'</div><div class="l">checadas fuera del radio</div></div><div class="tile"><div class="v"'+(sinGps?' style="color:var(--warn)"':"")+'>'+sinGps+'</div><div class="l">checadas sin ubicación</div></div></div>';
+  h+='<div class="tiles"><div class="tile"><div class="v">'+personas+'</div><div class="l">personas checaron</div></div><div class="tile"><div class="v">'+enObra+'</div><div class="l">'+(dia===iso(new Date())?"siguen en obra":"sin checar salida")+'</div></div><div class="tile"><div class="v"'+(fuera?' style="color:var(--warn)"':"")+'>'+fuera+'</div><div class="l">checadas fuera del radio</div></div><div class="tile"><div class="v"'+(sinGps?' style="color:var(--warn)"':"")+'>'+sinGps+'</div><div class="l">checadas sin ubicación</div></div><div class="tile"><div class="v"'+(caraNo?' style="color:var(--bad)"':"")+'>'+caraNo+'</div><div class="l">caras que no coinciden o no se vieron</div></div></div>';
   if(!ts.length)return h+'<div class="card empty">Nadie ha checado este día.</div>';
   h+='<div class="card"><div class="tw solo-d"><table class="dt"><thead><tr><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th><th>Avisos</th></tr></thead><tbody>'+
     ts.map(t=>{const x=turnoInfo(t,dia);return '<tr><td><b>'+esc(t.nombre)+'</b></td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+x.horas+'</td><td>'+x.av+'</td></tr>'}).join("")+
@@ -371,6 +416,7 @@ function hoyHtml(){
   return h;
 }
 function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;const w=k?"salida":"entrada";if(r.fuera===true)av.push('<span class="tag warn" title="Distancia a la obra">'+w+' a '+fmtM(r.distancia)+'</span>');if(r.lat===""||r.lat==null)av.push('<span class="tag warn">'+w+' sin ubicación</span>')});
+      [t.e,t.s].forEach((r,k)=>{const c=caraTag(r,k?"salida":"entrada");if(c)av.push(c)});
       [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
@@ -385,12 +431,12 @@ function reporteHtml(){
   if(S.rErr)return h+'<div class="card empty">'+esc(S.rErr)+'<div style="margin-top:10px"><button class="btn" data-act="sem" data-v="0">Reintentar</button></div></div>';
   const ts=turnos(S.rRows);
   if(!ts.length)return h+'<div class="card empty">No hay checadas en este periodo.</div>';
-  const acc={};ts.forEach(t=>{const k=t.userId;const a=acc[k]||(acc[k]={nombre:t.nombre,dias:new Set(),horas:0,sin:0,fuera:0,obras:{}});a.dias.add(t.fecha);if(t.horas!=null)a.horas+=t.horas;else a.sin++;if((t.e&&t.e.fuera===true)||(t.s&&t.s.fuera===true))a.fuera++;a.obras[t.obra]=(a.obras[t.obra]||0)+(t.horas||0)});
+  const acc={};ts.forEach(t=>{const k=t.userId;const a=acc[k]||(acc[k]={nombre:t.nombre,dias:new Set(),horas:0,sin:0,fuera:0,cara:0,obras:{}});if((t.e&&(t.e.cara==="no"||t.e.cara==="sincara"))||(t.s&&(t.s.cara==="no"||t.s.cara==="sincara")))a.cara++;a.dias.add(t.fecha);if(t.horas!=null)a.horas+=t.horas;else a.sin++;if((t.e&&t.e.fuera===true)||(t.s&&t.s.fuera===true))a.fuera++;a.obras[t.obra]=(a.obras[t.obra]||0)+(t.horas||0)});
   const list=Object.values(acc).sort((a,b)=>a.nombre.localeCompare(b.nombre));
   const tot=list.reduce((a,x)=>a+x.horas,0);
-  h+='<div class="card"><h2>Horas por persona</h2><p class="hint">Del '+fmtD(S.rDesde)+' al '+fmtD(S.rHasta)+'. Las horas cuentan de cada entrada a su salida. Un turno sin salida no suma horas.</p><div class="tw"><table class="dt"><thead><tr><th>Persona</th><th class="r">Días</th><th class="r">Horas</th><th>Por obra</th><th class="r">Sin salida</th><th class="r">Fuera del radio</th></tr></thead><tbody>'+
-    list.map(a=>'<tr><td><b>'+esc(a.nombre)+'</b></td><td class="r">'+a.dias.size+'</td><td class="r">'+fmtH(a.horas)+'</td><td style="white-space:normal;min-width:180px">'+Object.keys(a.obras).map(o=>esc(o)+' '+fmtH(a.obras[o])).join("<br>")+'</td><td class="r">'+(a.sin?'<span class="tag bad">'+a.sin+'</span>':"0")+'</td><td class="r">'+(a.fuera?'<span class="tag warn">'+a.fuera+'</span>':"0")+'</td></tr>').join("")+
-    '<tr class="tot"><td>Total</td><td></td><td class="r">'+fmtH(tot)+'</td><td></td><td></td><td></td></tr></tbody></table></div></div>';
+  h+='<div class="card"><h2>Horas por persona</h2><p class="hint">Del '+fmtD(S.rDesde)+' al '+fmtD(S.rHasta)+'. Las horas cuentan de cada entrada a su salida. Un turno sin salida no suma horas.</p><div class="tw"><table class="dt"><thead><tr><th>Persona</th><th class="r">Días</th><th class="r">Horas</th><th>Por obra</th><th class="r">Sin salida</th><th class="r">Fuera del radio</th><th class="r">Cara no coincide</th></tr></thead><tbody>'+
+    list.map(a=>'<tr><td><b>'+esc(a.nombre)+'</b></td><td class="r">'+a.dias.size+'</td><td class="r">'+fmtH(a.horas)+'</td><td style="white-space:normal;min-width:180px">'+Object.keys(a.obras).map(o=>esc(o)+' '+fmtH(a.obras[o])).join("<br>")+'</td><td class="r">'+(a.sin?'<span class="tag bad">'+a.sin+'</span>':"0")+'</td><td class="r">'+(a.fuera?'<span class="tag warn">'+a.fuera+'</span>':"0")+'</td><td class="r">'+(a.cara?'<span class="tag bad">'+a.cara+'</span>':"0")+'</td></tr>').join("")+
+    '<tr class="tot"><td>Total</td><td></td><td class="r">'+fmtH(tot)+'</td><td></td><td></td><td></td><td></td></tr></tbody></table></div></div>';
   h+='<div class="card"><h2>Detalle</h2><div class="tw"><table class="dt"><thead><tr><th>Fecha</th><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th></tr></thead><tbody>'+
     ts.map(t=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td></tr>').join("")+'</tbody></table></div></div>';
   return h;
@@ -424,11 +470,25 @@ function obraModal(o){
 }
 function parseCoords(s){s=String(s||"");let m=/@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(s)||/[?&](?:q|query|ll)=(-?\d+\.\d+)[ ,%2C]+(-?\d+\.\d+)/i.exec(s)||/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(s)||/(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)/.exec(s);
   return m?{lat:+m[1],lng:+m[2]}:null}
+
+function ajustesHtml(){
+  if(!S.aws){api("estadoAws").then(r=>{S.aws=r;render()}).catch(e=>{S.aws={error:e.message};render()});return '<div class="card empty">Cargando</div>'}
+  const a=S.aws;
+  return '<div class="card"><h2>Reconocimiento de cara con Amazon</h2>'+
+    '<p class="hint">El celular siempre revisa la cara, aunque no haya internet. Si además guardas aquí las llaves de Amazon Rekognition, el servidor vuelve a revisar cada checada cuando llega. Esa revisión es más confiable y es la que manda.</p>'+
+    (a.error?'<p class="err">'+esc(a.error)+'</p>':'<p>'+(a.configurado?'<span class="tag ok">Configurado</span> Llave '+esc(a.llave)+' · región '+esc(a.region):'<span class="tag warn">Sin configurar</span> Por ahora las caras se revisan solo en el celular.')+'</p>')+
+    '<form id="aws-form" autocomplete="off" style="display:flex;flex-direction:column;gap:12px;margin-top:12px">'+
+    '<label class="f">Access key ID<input class="inp" name="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AKIA..."></label>'+
+    '<label class="f">Secret access key<input class="inp" name="secret" type="password" autocomplete="new-password" spellcheck="false"></label>'+
+    '<label class="f">Región<input class="inp" name="region" value="'+esc(a.region||"us-east-1")+'" autocapitalize="none" spellcheck="false"></label></form>'+
+    '<p class="err" id="aws-err"></p><div class="row"><button class="btn primary" data-act="aws-guardar">Guardar llaves</button><button class="btn" data-act="aws-probar"'+(a.configurado?"":" disabled")+'>Probar conexión</button>'+(a.configurado?'<button class="btn" data-act="aws-borrar" style="color:var(--bad)">Quitar llaves</button>':"")+'<span id="aws-msg" class="hint" style="margin:0"></span></div>'+
+    '<p class="hint" style="margin-top:14px">Las llaves se guardan en el servidor y nunca se vuelven a mostrar completas.</p></div>';
+}
 function usuariosHtml(){
   const rk={admin:0,supervisor:1,trabajador:2};const l=S.usuarios.slice().sort((a,b)=>rk[a.rol]-rk[b.rol]||String(a.nombre).localeCompare(b.nombre));
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Usuarios</h2><button class="btn primary" data-act="user-new">Nuevo usuario</button></div>'+
     '<p class="hint">Un trabajador solo checa y ve sus propias checadas. Un supervisor además ve la asistencia y el reporte de todos. El administrador también da de alta obras y usuarios.</p>'+
-    '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.activo?"":" · desactivado")+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
+    '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.activo?"":" · desactivado")+(u.tieneRef?" · con foto de cara":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
 }
 function userModal(u){
   const v=u||{rol:"trabajador",activo:true};
@@ -438,7 +498,8 @@ function userModal(u){
     '<label class="f">'+(u?"Contraseña nueva (déjala vacía para no cambiarla)":"Contraseña")+'<input class="inp" name="clave" type="text" autocomplete="new-password" placeholder="mínimo 4 caracteres"></label>'+
     '<label class="f">Rol<select class="sel" name="rol">'+["trabajador","supervisor","admin"].map(r=>'<option value="'+r+'"'+(v.rol===r?" selected":"")+'>'+({trabajador:"Trabajador: solo checa",supervisor:"Supervisor: ve la asistencia de todos",admin:"Administrador: además maneja obras y usuarios"})[r]+'</option>').join("")+'</select></label>'+
     (u?'<label class="row" style="font-size:14px"><input type="checkbox" name="activo"'+(v.activo?" checked":"")+'> Activo (si lo desmarcas, ya no puede entrar)</label>':"")+
-    '</form><p class="err" id="uf-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="user-save" data-id="'+esc(u?u.id:"")+'">'+(u?"Guardar":"Crear usuario")+'</button></div>');
+    '</form>'+(u?'<div style="margin-top:14px"><div class="f" style="font-size:13px;color:var(--muted);font-weight:600;margin-bottom:6px">Foto para reconocer su cara</div><div class="refbox"><span id="ref-img">'+(u.tieneRef?'<span class="ph"></span>':'<span class="ph"></span>')+'</span><div style="flex:1"><div id="ref-msg" class="hint" style="margin:0 0 8px">'+(u.tieneRef?"Ya tiene foto registrada.":"Todavía no tiene foto. Sin ella su cara no se revisa.")+'</div><button type="button" class="btn sm" data-act="ref-elegir" data-id="'+esc(u.id)+'">'+(u.tieneRef?"Cambiar foto":"Tomar o subir foto")+'</button></div></div><p class="hint" style="margin:6px 0 0">Una foto de frente, sin lentes oscuros ni casco, con buena luz y solo su cara.</p></div>':'<p class="hint" style="margin-top:12px">Después de crear el usuario, ábrelo otra vez para agregarle su foto de cara.</p>')+
+    '<p class="err" id="uf-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="user-save" data-id="'+esc(u?u.id:"")+'">'+(u?"Guardar":"Crear usuario")+'</button></div>');
 }
 
 /* ---------- acciones ---------- */
@@ -467,9 +528,12 @@ const A={
     try{const r=await api("exportar",{desde:S.rDesde,hasta:S.rHasta});openModal('<h2>Reporte listo</h2><p>'+esc(r.name)+'</p><p class="hint">Quedó en tu Drive, en la carpeta "Checador H3 - reportes".</p><div class="acts"><a class="btn" href="'+esc(r.xlsx)+'" target="_blank" rel="noopener">Descargar Excel</a><a class="btn primary" href="'+esc(r.url)+'" target="_blank" rel="noopener">Abrir en Sheets</a></div>')}
     catch(e){toast(e.message)}t.disabled=false;t.textContent=old},
   foto:async t=>{const id=t.dataset.id;const r=(S.cacheRows||{})[id]||{};
-    openModal('<h2>'+esc(r.nombre||"")+'</h2><p class="hint">'+(r.tipo==="salida"?"Salida":"Entrada")+' '+esc(r.hora||"")+' · '+fmtD(r.fecha)+' · '+esc(r.obra||"")+'</p><img class="full" id="fimg" src="'+esc(r.thumb||"")+'" alt="Selfie">'+
+    openModal('<h2>'+esc(r.nombre||"")+'</h2><p class="hint">'+(r.tipo==="salida"?"Salida":"Entrada")+' '+esc(r.hora||"")+' · '+fmtD(r.fecha)+' · '+esc(r.obra||"")+'</p>'+
+      '<div class="cmp"><figure><img class="full" id="fimg" src="'+esc(r.thumb||"")+'" alt="Selfie"><figcaption>Selfie de la checada</figcaption></figure><figure id="fref-w"'+(r.cara&&r.cara!=="sinref"?"":" hidden")+'><img class="full" id="fref" alt="Foto registrada"><figcaption>Foto registrada</figcaption></figure></div>'+
+      (r.cara?'<p style="margin:10px 0 0">'+({ok:'<span class="tag ok">La cara coincide</span>',no:'<span class="tag bad">La cara no coincide</span>',sincara:'<span class="tag warn">No se vio la cara</span>',sinref:'<span class="tag out">Sin foto de referencia</span>',norev:'<span class="tag out">Cara sin revisar</span>'})[r.cara]+(r.caraAws!==""&&r.caraAws!=null?' Parecido según Amazon: '+Math.round(r.caraAws)+'%':"")+'</p>':"")+
       '<p style="margin:12px 0 0">'+(r.lat!==""&&r.lat!=null?'<a href="https://maps.google.com/?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">Ver en el mapa dónde checó</a>'+(r.distancia!==""&&r.distancia!=null?' · a '+fmtM(r.distancia)+' de la obra':"")+' · precisión '+Math.round(r.precision)+' m':'Sin ubicación')+'</p><div class="acts"><button class="btn primary" data-act="close">Cerrar</button></div>');
-    try{const d=await api("foto",id);const im=$("#fimg");if(im)im.src=d}catch(e){}},
+    try{const d=await api("foto",id);const im=$("#fimg");if(im)im.src=d}catch(e){}
+    if(r.cara&&r.cara!=="sinref"){try{const d=await api("fotoRef",r.userId);const im=$("#fref");if(im&&d)im.src=d}catch(e){}}},
   "obra-new":()=>obraModal(null),
   "obra-edit":t=>obraModal(S.obras.find(o=>o.id===t.dataset.id)),
   aqui:()=>{const m=$("#coords-msg");if(S.pos&&Date.now()-S.pos.at<60000&&S.pos.precision<=50){$("#coords").value=S.pos.lat.toFixed(6)+", "+S.pos.lng.toFixed(6);m.textContent="Precisión "+Math.round(S.pos.precision)+" m";return}
@@ -484,7 +548,12 @@ const A={
   "obra-del":async t=>{if(!confirm("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
     try{const r=await api("borrarObra",t.dataset.id);S.obras=r.obras;closeModal();render();toast(r.desactivada?"La obra ya tenía checadas, así que se desactivó.":"Obra borrada.")}catch(e){t.disabled=false;toast(e.message)}},
   "user-new":()=>userModal(null),
-  "user-edit":t=>userModal(S.usuarios.find(u=>u.id===t.dataset.id)),
+  "ref-elegir":t=>{const i=$("#ref-in");i.dataset.id=t.dataset.id;i.value="";i.click()},
+  "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
+    try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
+  "aws-probar":async t=>{t.disabled=true;const m=$("#aws-msg");m.textContent="Probando";try{await api("probarAws");m.innerHTML='<span class="tag ok">Conexión correcta</span>'}catch(e){m.textContent=e.message}t.disabled=false},
+  "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
+  "user-edit":t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);userModal(u);if(u&&u.tieneRef)api("fotoRef",u.id).then(d=>{const w=$("#ref-img");if(w&&d)w.innerHTML='<img src="'+esc(d)+'" alt="Foto registrada">'}).catch(()=>{})},
   "user-save":async t=>{const f=new FormData($("#user-form"));const err=$("#uf-err");
     const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),usuario:String(f.get("usuario")||"").trim().toLowerCase(),clave:String(f.get("clave")||""),rol:String(f.get("rol")||"trabajador"),activo:t.dataset.id?!!f.get("activo"):true};
     if(!p.nombre||!p.usuario){err.textContent="Escribe el nombre y el usuario.";return}
@@ -516,6 +585,16 @@ document.addEventListener("submit",async e=>{
   catch(x){S.busy=false;S.err=x.message;render()}
 });
 $("#cam").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)checar(f)});
+$("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];const uid=e.target.dataset.id;if(!f||!uid)return;
+  const msg=$("#ref-msg");const say=m=>{if(msg)msg.textContent=m};
+  try{say("Buscando la cara en la foto");const im=await loadImg(f);const full=scaleTo(im,800,0.8);const r=await conTiempo(faDesc(await imgDe(full)),40000);
+    if(!r){say("No encontré una cara en esa foto. Usa otra de frente y con buena luz.");return}
+    if(r.n>1){say("En la foto hay "+r.n+" caras. Usa una donde salga solo la persona.");return}
+    say("Guardando");const dd=r.desc.map(x=>Math.round(x*10000)/10000);S.usuarios=await api("guardarFotoRef",{userId:uid,foto:full.split(",")[1],desc:dd});if(S.me&&uid===S.me.id){S.me.refDesc=dd;S.me.tieneRef=true}
+    const w=$("#ref-img");if(w)w.innerHTML='<img src="'+esc(full)+'" alt="Foto registrada">';say("Foto guardada. Desde ahora su cara se revisa al checar.");render()}
+  catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}});
+/* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
+function precargarCaras(){if(S.me&&S.me.refDesc&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
 setInterval(()=>{const c=$("#clk");if(c){const n=new Date();c.textContent=pad(n.getHours())+":"+pad(n.getMinutes())}},5000);
 async function refrescar(){if(S.screen!=="app")return;await subirCola();try{await cargarInicio()}catch(e){if(e.net){S.offline=true;render()}}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.screen==="app"){gpsStart();refrescar()}else if(document.visibilityState==="hidden")gpsStop()});
