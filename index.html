@@ -192,10 +192,10 @@ function faLoad(){
     .catch(e=>{faReady=null;throw e});
   return faReady;
 }
-/* ---------- prueba de vida: cámara en vivo, la persona voltea a los dos lados y al final se toma la foto de frente ----------
-   Una foto o una pantalla no puede voltear la cabeza, así que no pasa. Regresa {file,vivo} o null si se canceló. */
+/* ---------- cámara en vivo: en cuanto ve una cara cerca y quieta, toma la foto sola ----------
+   Regresa {file,vivo} o null si se canceló. */
 /* ================= base fija: tablet en la entrada de la obra =================
-   La persona toca el botón, voltea la cabeza (prueba de vida), la app la reconoce entre el personal de la obra
+   La persona toca el botón, mira la cámara, la app la reconoce entre el personal de la obra
    con las fotos registradas y pide confirmar. Si no la reconoce, puede escoger su nombre y la checada queda marcada. */
 function esBase(){return !!(S.me&&S.me.rol==="base")}
 function baseHtml(){const o=S.obras[0];const now=new Date();
@@ -210,10 +210,10 @@ function baseHtml(){const o=S.obras[0];const now=new Date();
       '<div class="row" style="gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" data-act="base-noyo" style="padding:16px 22px;font-size:17px">No soy yo</button><button class="btn primary" data-act="base-yo" data-id="'+esc(p.id)+'" style="padding:16px 28px;font-size:19px">Sí, checar <span id="base-cuenta">'+S.base.cuenta+'</span></button></div>';
   }else if(S.done){const r=S.done;
     h+='<div class="ck" style="transform:scale(1.4)">'+ICON.check+'</div><p class="quien">'+esc(r.nombre)+'</p><p class="ok-big">'+(r.tipo==="salida"?"Salida":"Entrada")+' '+esc(r.hora)+'</p>'+
-      (r.cara==="no"?'<p class="warnbox">La cara no coincidió. La checada quedó marcada para revisarla.</p>':"")+(r.vivo==="sin"?'<p class="warnbox">Se tomó sin la prueba de voltear la cabeza. Quedó marcada.</p>':"")+
+      (r.cara==="no"?'<p class="warnbox">La cara no coincidió. La checada quedó marcada para revisarla.</p>':"")+
       (r.pendiente?'<p class="hint">Sin internet: se guardó en la tablet y se sube sola.</p>':"")+'<button class="btn primary" data-act="done-ok" style="padding:14px 40px;font-size:18px">Listo</button>';
   }else{
-    h+='<button class="go" data-act="base-checar"'+(S.sending?" disabled":"")+'>'+(S.sending?'<span class="spin"></span><small>'+esc(S.sendMsg||"Un momento")+'</small>':'Checar<small>Toca aquí, mira la cámara<br>y voltea la cabeza</small>')+'</button>'+
+    h+='<button class="go" data-act="base-checar"'+(S.sending?" disabled":"")+'>'+(S.sending?'<span class="spin"></span><small>'+esc(S.sendMsg||"Un momento")+'</small>':'Checar<small>Toca aquí y<br>mira la cámara</small>')+'</button>'+
       (!S.personal.length?'<p class="warnbox">Esta obra no tiene personal dado de alta. Agrégalo en Obras, con "Personal y caras".</p>':sinFoto?'<p class="hint">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara; para checar tendrán que escoger su nombre.</p>':"");
     const hoy=iso(now);const l=S.mias.filter(r=>r.fecha===hoy).slice().sort((a,b)=>String(b.ts).localeCompare(String(a.ts))).slice(0,6);
     if(l.length)h+='<ul class="ult">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;text-align:left">'+esc(r.nombre)+'</span>'+flags(r)+'</li>').join("")+'</ul>';
@@ -265,41 +265,37 @@ function giro(lm){const p=lm.positions;const c=(a,b)=>{let x=0,y=0;for(let i=a;i
   const e1=c(36,41),e2=c(42,47),mx=(e1.x+e2.x)/2,d=Math.hypot(e2.x-e1.x,e2.y-e1.y)||1;return (p[30].x-mx)/d}
 function detectarViva(v,opts){return faceapi.detectSingleFace(v,opts).withFaceLandmarks(true)}
 function camaraViva(otro,nombre){return new Promise(async resolve=>{
-  /* primero a un lado (el que sea), luego al otro, y al final de frente */
-  /* se mide contra cómo tiene la cara al empezar, porque nadie mira perfectamente de frente */
-  let lado=0,base=null,bs=[];const quien=otro?"Que "+(nombre?nombre.split(" ")[0]:"la persona")+" voltee":"Voltea";
-  const pasos=[{t:quien+" la cabeza hacia un lado",ok:g=>{if(base==null){bs.push(g);if(bs.length>=3)base=bs.reduce((a,b)=>a+b,0)/bs.length;return false}
-      if(Math.abs(g-base)>0.22){lado=Math.sign(g-base);return true}return false}},
-    {t:"Ahora hacia el otro lado",ok:g=>(g-base)*lado<-0.22},{t:"Ahora de frente, sin moverse",ok:g=>Math.abs(g-base)<0.1}];
   const box=document.createElement("div");box.className="viva";
-  box.innerHTML='<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="pasos"><i></i><i></i><i></i></div><div class="bts"><button class="btn" data-v="x">Cancelar</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
-  document.body.appendChild(box);const v=box.querySelector("video"),ins=box.querySelector(".ins"),sub=box.querySelector(".sub"),ov=box.querySelector(".ovalo"),pi=[...box.querySelectorAll(".pasos i")],bts=box.querySelector(".bts");
-  let st=null,fin=false,paso=0,sinCara=0,t0=Date.now(),sinBtn=false;
+  box.innerHTML='<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="bts"><button class="btn" data-v="x">Cancelar</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
+  document.body.appendChild(box);const v=box.querySelector("video"),ins=box.querySelector(".ins"),sub=box.querySelector(".sub"),ov=box.querySelector(".ovalo"),bts=box.querySelector(".bts");
+  let st=null,fin=false,bien=0,sinCara=0,t0=Date.now(),btnFoto=false;
   const cerrar=r=>{if(fin)return;fin=true;try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}box.remove();resolve(r)};
-  const foto=vivo=>{const w=v.videoWidth,h=v.videoHeight,k=Math.min(1,1280/Math.max(w,h));const cv=document.createElement("canvas");cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
-    cv.toBlob(b=>cerrar(b?{file:b,vivo}:null),"image/jpeg",0.9)};
-  const ponSin=()=>{if(sinBtn)return;sinBtn=true;const b=document.createElement("button");b.className="btn";b.dataset.v="s";b.textContent="Tomar foto sin la prueba";bts.appendChild(b)};
+  const foto=()=>{if(fin)return;const w=v.videoWidth,h=v.videoHeight,k=Math.min(1,1280/Math.max(w,h));const cv=document.createElement("canvas");cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
+    cv.toBlob(b=>cerrar(b?{file:b,vivo:""}:null),"image/jpeg",0.9)};
+  /* si en unos segundos no la toma sola, aparece el botón para tomarla a mano */
+  const ponFoto=()=>{if(btnFoto)return;btnFoto=true;const b=document.createElement("button");b.className="btn";b.dataset.v="f";b.textContent="Tomar foto";bts.appendChild(b)};
   /* cámara de enfrente o de atrás; el celular recuerda la última que se usó (sirve si está fijo en una pared) */
   const CK="checador-h3-cam-"+(otro?"otro":"yo");let cara=otro?"environment":"user";try{const g=localStorage.getItem(CK);if(g==="user"||g==="environment")cara=g}catch(e){}
   const abrir=async()=>{try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}
     st=await navigator.mediaDevices.getUserMedia({video:{facingMode:cara,width:{ideal:1280},height:{ideal:960}},audio:false});v.srcObject=st;v.classList.toggle("esp",cara==="user");await v.play()};
-  bts.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.v==="x")cerrar(null);else if(b.dataset.v==="s")foto("sin");
-    else if(b.dataset.v==="c"){cara=cara==="user"?"environment":"user";try{localStorage.setItem(CK,cara)}catch(e){}
-      paso=0;lado=0;base=null;bs=[];pi.forEach(x=>x.classList.remove("ok"));if(ins.textContent!=="Cargando la revisión de cara")ins.textContent=pasos[0].t;
+  bts.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.v==="x")cerrar(null);else if(b.dataset.v==="f")foto();
+    else if(b.dataset.v==="c"){cara=cara==="user"?"environment":"user";try{localStorage.setItem(CK,cara)}catch(e){}bien=0;t0=Date.now();
       try{await abrir()}catch(e){cerrar({error:"No se pudo abrir esa cámara."})}}});
   try{await abrir()}
   catch(e){cerrar({error:"No se pudo abrir la cámara. Dale permiso de cámara a esta página en los ajustes del navegador."});return}
+  const msg=otro?"Que "+(nombre?nombre.split(" ")[0]:"la persona")+" mire a la cámara":"Mira a la cámara";
   ins.textContent="Cargando la revisión de cara";
-  try{await faLoad()}catch(e){ins.textContent="No se pudo cargar la revisión de cara";sub.textContent="Puedes tomar la foto sin la prueba; la checada queda marcada.";ponSin();return}
-  t0=Date.now();ins.textContent=pasos[0].t;sub.textContent="Con la cara dentro del óvalo";
+  try{await faLoad()}catch(e){ins.textContent=msg;sub.textContent="Toca Tomar foto cuando la cara se vea bien.";ponFoto();return}
+  t0=Date.now();ins.textContent=msg;sub.textContent="Con la cara dentro del óvalo";
   const opts=new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5});
   const loop=async()=>{if(fin)return;
-    if(Date.now()-t0>15000)ponSin();
+    if(Date.now()-t0>6000)ponFoto();
     try{const r=v.readyState>=2?await detectarViva(v,opts):null;
-      if(!r){sinCara++;ov.classList.remove("ok");if(sinCara>4)sub.textContent="No veo la cara. Acércate y busca buena luz.";}
-      else{sinCara=0;ov.classList.add("ok");const g=giro(r.landmarks);sub.textContent=" ";
-        if(r.detection.box.width<v.videoWidth*0.18)sub.textContent="Acércate un poco más";
-        else if(pasos[paso].ok(g)){pi[paso].classList.add("ok");paso++;if(paso>=pasos.length){ins.textContent="Listo";foto("ok");return}ins.textContent=pasos[paso].t}}}catch(e){}
+      if(!r){bien=0;sinCara++;ov.classList.remove("ok");if(sinCara>4)sub.textContent="No veo la cara. Acércate y busca buena luz.";}
+      else{sinCara=0;ov.classList.add("ok");
+        if(r.detection.box.width<v.videoWidth*0.18){bien=0;sub.textContent="Acércate un poco más"}
+        else if(Math.abs(giro(r.landmarks))>0.3){bien=0;sub.textContent="Mira de frente a la cámara"}
+        else{bien++;sub.textContent="No te muevas";if(bien>=4){ins.textContent="Listo";foto();return}}}}catch(e){}
     setTimeout(loop,90)};
   loop();
 })}
@@ -439,7 +435,7 @@ function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectUR
 function scaleTo(im,max,q){const w=im.naturalWidth,h=im.naturalHeight,r=Math.min(1,max/Math.max(w,h));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*r));c.height=Math.max(1,Math.round(h*r));const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c.toDataURL("image/jpeg",q)}
 function esperarGps(ms){return new Promise(res=>{if(S.pos&&Date.now()-S.pos.at<120000)return res();const t0=Date.now();const iv=setInterval(()=>{if((S.pos&&Date.now()-S.pos.at<120000)||Date.now()-t0>ms||(S.gpsErr&&!S.pos&&Date.now()-t0>3000)){clearInterval(iv);res()}},300)})}
 
-async function checar(file,vivo){vivo=vivo||"sin";
+async function checar(file,vivo){vivo=vivo||"";
   const obra=S.obras.find(o=>o.id===S.obraSel);if(!obra){toast("Elige la obra.");return}
   const per=S.personaCheck?S.personal.find(p=>p.id===S.personaCheck):null;S.personaCheck="";
   const quien=per||{id:S.me.id,nombre:S.me.nombre,refDesc:S.me.refDesc,ultima:S.ultima};
@@ -502,7 +498,7 @@ function checarHtml(){
       (sinGps?'<div class="warnbox">No se pudo leer la ubicación. La checada quedó registrada y marcada sin ubicación.</div>':"")+
       (r.cara==="no"?'<div class="warnbox">'+(otro?"La cara no coincidió con la foto registrada de "+esc(r.nombre)+".":"Tu cara no coincidió con tu foto registrada.")+' La checada quedó registrada y marcada para revisarla.</div>':"")+
       (r.cara==="sincara"?'<div class="warnbox">No se vio bien la cara en la foto. La checada quedó registrada y marcada. La próxima vez que la foto sea de frente y con buena luz.</div>':"")+
-      (r.vivo==="sin"?'<div class="warnbox">La foto se tomó sin la prueba de voltear la cabeza. La checada quedó registrada y marcada para revisarla.</div>':"")+
+      
       (otro&&r.cara==="sinref"?'<div class="warnbox">'+esc(r.nombre)+' no tiene foto de cara registrada, así que no se pudo comparar. Cárgala en Obras, en "Personal y caras".</div>':"")+
       (r.pendiente?'<div class="warnbox">No hay internet. La checada quedó guardada en este celular con la hora y la ubicación de ahora, y se va a subir sola cuando vuelva la conexión. No borres los datos del navegador ni cierres sesión mientras tanto.</div>':"")+
       '<div style="margin-top:16px"><button class="btn primary" data-act="done-ok" style="width:100%;padding:13px">Listo</button></div></div>'+misHoyHtml()}
@@ -523,7 +519,7 @@ function checarEquipoHtml(h,activas,toca){
   if(!ps.length)h+='<p class="empty">Esta obra no tiene personal. '+(isAdmin()?'Agrégalo en Obras, con el botón "Personal y caras".':'Pídele al administrador que lo agregue.')+'</p>';
   else{const env=S.sending&&S.sending!=="yo";const sinFoto=ps.filter(p=>!p.tieneRef).length;
     h+='<button class="btn primary" data-act="checar-cara" style="width:100%;margin-top:14px;padding:18px;font-size:19px"'+(S.sending?" disabled":"")+'>'+(env?'<span class="spin"></span> '+esc(S.sendMsg||"Enviando"):"Checar a una persona")+'</button>'+
-      '<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la persona y que voltee la cabeza. La app reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
+      '<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la cara de la persona. La app toma la foto sola, reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
       const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
       return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><span class="tag '+(t?"in":"out")+'">'+(t?"Le toca salida":"Le toca entrada")+'</span></li>'}).join("")+'</ul>'}
   h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?"Entraste a las "+esc(S.ultima.hora)+".":"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
@@ -534,7 +530,7 @@ function misHoyHtml(){
   if(!l.length)return "";const eq=veTodo()||l.some(r=>r.userId!==S.me.id);
   return '<div class="card"><h2>'+(eq?"Checadas de hoy desde tu celular":"Tus checadas de hoy")+'</h2><ul class="mine">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;color:var(--muted)">'+(eq?'<b style="color:var(--ink)">'+esc(r.userId===S.me.id?"Tú":r.nombre)+'</b> · ':"")+esc(r.obra)+'</span>'+flags(r)+'</li>').join("")+'</ul></div>';
 }
- function flags(r){return (r.editado?'<span class="tag out" title="'+esc(r.editado)+'">Corregida</span>':"")+(r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.vivo==="sin"?'<span class="tag warn" title="La foto se tomó sin la prueba de voltear la cabeza">Sin prueba de vida</span>':"")+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.base?'<span class="tag" title="Checada en la tablet fija de la obra">Base fija</span>':(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':""))}
+ function flags(r){return (r.editado?'<span class="tag out" title="'+esc(r.editado)+'">Corregida</span>':"")+(r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.base?'<span class="tag" title="Checada en la tablet fija de la obra">Base fija</span>':(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':""))}
 
 /* turnos: cada entrada con su salida */
 function turnos(rows){
