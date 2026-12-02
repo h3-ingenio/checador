@@ -553,14 +553,17 @@ function nominaCalc(){
 }
 async function cargarNom(){if(cargarNom.busy)return;cargarNom.busy=true;S.nErr="";const k=S.nDesde;
   try{const r=await api("registros",{desde:k,hasta:addDays(k,6)});if(k===S.nDesde)S.nRows=r.rows}catch(e){S.nRows=[];S.nErr=e.net?"Sin internet. La nómina necesita conexión.":e.message}cargarNom.busy=false;render()}
+function nominaFiltrada(){const l=nominaCalc();return S.nObra?l.filter(o=>o.id===S.nObra):l}
+function nomObraSel(){const l=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));if(S.nObra&&!l.some(o=>o.id===S.nObra))S.nObra="";
+  return '<label class="f">Obra<select class="sel" id="n-obra"><option value="">Todas las obras</option>'+l.map(o=>'<option value="'+esc(o.id)+'"'+(S.nObra===o.id?" selected":"")+'>'+esc(o.nombre)+(o.activa?"":" (desactivada)")+'</option>').join("")+'</select></label>'}
 function nominaHtml(){
   if(!S.nDesde)S.nDesde=lunes(iso(new Date()));
-  let h='<div class="filters"><label class="f">Semana que empieza el lunes<input class="inp" type="date" id="n-desde" value="'+S.nDesde+'"></label><button class="btn" data-act="nsem" data-v="-7">Semana anterior</button><button class="btn" data-act="nsem" data-v="0">Esta semana</button><button class="btn" data-act="nsem" data-v="7">Siguiente</button><button class="btn primary" data-act="nom-exportar">Descargar Excel</button></div>';
+  let h='<div class="filters"><label class="f">Semana que empieza el lunes<input class="inp" type="date" id="n-desde" value="'+S.nDesde+'"></label><button class="btn" data-act="nsem" data-v="-7">Semana anterior</button><button class="btn" data-act="nsem" data-v="0">Esta semana</button><button class="btn" data-act="nsem" data-v="7">Siguiente</button>'+nomObraSel()+'<button class="btn primary" data-act="nom-exportar">Descargar Excel</button></div>';
   if(S.nRows===null){cargarNom();return h+'<div class="card empty">Cargando</div>'}
   if(S.nErr)return h+'<div class="card empty">'+esc(S.nErr)+'</div>';
-  const obras=nominaCalc();
+  const obras=nominaFiltrada();
   h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. X es día completo (entrada y salida) y 0.5 es día al que le faltó la salida o la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
-  if(!obras.length)return h+'<div class="card empty">No hay personal ni checadas en esta semana.</div>';
+  if(!obras.length)return h+'<div class="card empty">'+(S.nObra?"Esta obra no tiene personal ni checadas en esta semana.":"No hay personal ni checadas en esta semana.")+'</div>';
   obras.forEach(o=>{const sub=o.filas.reduce((a,f)=>a+(f.total||0),0);const sinPu=o.filas.filter(f=>f.pu==="").length;
     h+='<div class="card"><h2>Obra: '+esc(o.nombre)+'</h2><div class="tw"><table class="dt nom"><thead><tr><th>No.</th><th>Nombre</th><th>Categoría</th><th>Proveedor</th><th class="r">P. U</th>'+DIAS_N.map(d=>'<th class="d">'+d.slice(0,3)+'</th>').join("")+'<th class="r">Total</th><th>Observaciones</th></tr></thead><tbody>'+
       o.filas.map((f,i)=>'<tr><td>'+(i+1)+'</td><td><button class="link" data-act="pago-edit" data-id="'+esc(f.userId)+'">'+esc(f.nombre)+'</button></td><td>'+esc(f.categoria)+'</td><td>'+esc(f.proveedor)+'</td><td class="r">'+(f.pu===""?'<span style="color:var(--warn)">falta</span>':money(f.pu))+'</td>'+
@@ -679,7 +682,7 @@ const A={
   "pago-save":async t=>{const f=new FormData($("#pago-form"));const err=$("#pg-err");const pu=String(f.get("pu")||"").replace(/[$,\s]/g,"");
     if(pu&&!(isFinite(+pu)&&+pu>=0)){err.textContent="El pago por día debe ser un número, por ejemplo 450.";return}
     t.disabled=true;err.textContent="Guardando";try{S.usuarios=await api("guardarPago",{id:t.dataset.id,categoria:f.get("categoria"),proveedor:f.get("proveedor"),pu});closeModal();render()}catch(e){t.disabled=false;err.textContent=e.message}},
-  "nom-exportar":async t=>{if(!S.nRows){toast("Espera a que cargue la semana.");return}const obras=nominaCalc();if(!obras.length){toast("No hay nada que exportar en esta semana.");return}
+  "nom-exportar":async t=>{if(!S.nRows){toast("Espera a que cargue la semana.");return}const obras=nominaFiltrada();if(!obras.length){toast("No hay nada que exportar en esta semana.");return}
     t.disabled=true;const old=t.textContent;t.textContent="Armando el archivo";
     try{const r=await api("exportarNomina",{titulo:semanaTxt(S.nDesde),obras:obras.map(o=>({nombre:o.nombre,filas:o.filas.map(f=>({nombre:f.nombre,categoria:f.categoria,proveedor:f.proveedor,pu:f.pu,dias:f.dias,obs:f.obs}))}))});
       openModal('<h2>Nómina lista</h2><p>'+esc(r.name)+'</p><p class="hint">Quedó en tu Drive, en la carpeta "Checador H3 - reportes". Trae una hoja por obra y el total ya está con fórmula.</p><div class="acts"><a class="btn" href="'+esc(r.xlsx)+'" target="_blank" rel="noopener">Descargar Excel</a><a class="btn primary" href="'+esc(r.url)+'" target="_blank" rel="noopener">Abrir en Sheets</a></div>')}
@@ -723,6 +726,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="obra"){S.obraSel=t.value;S.obraFija=true;const g=$("#gps");if(g)g.outerHTML=gpsHtml()}
   if(t.id==="dia"&&t.value){S.dia=t.value;S.diaRows=null;render()}
+  if(t.id==="n-obra"){S.nObra=t.value;render()}
   if(t.id==="n-desde"&&t.value){S.nDesde=lunes(t.value);S.nRows=null;render()}
   if((t.id==="r-desde"||t.id==="r-hasta")&&t.value){S[t.id==="r-desde"?"rDesde":"rHasta"]=t.value;if(S.rHasta<S.rDesde)S.rHasta=S.rDesde;S.rRows=null;render()}
 });
