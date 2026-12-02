@@ -423,7 +423,7 @@ function shotMeta(r){let h="";if(r.caraAws!==""&&r.caraAws!=null)h+='<span class
   if(r.editado)h+='<span class="mt" title="'+esc(r.editado)+'">Corregida</span>';else if(r.nota==="Agregada a mano")h+='<span class="mt">A mano</span>';return h}
 function hoyHtml(){
   const dia=S.dia||iso(new Date());
-  let h='<div class="filters"><label class="f">Día<input class="inp" type="date" id="dia" value="'+dia+'" max="'+iso(new Date())+'"></label><button class="btn" data-act="dia-hoy">Hoy</button><button class="btn" data-act="recargar-dia">Actualizar</button></div>';
+  let h='<div class="filters"><label class="f">Día<input class="inp" type="date" id="dia" value="'+dia+'" max="'+iso(new Date())+'"></label><button class="btn" data-act="dia-hoy">Hoy</button><button class="btn" data-act="recargar-dia">Actualizar</button>'+(dia===iso(new Date())?'<span class="hint" style="margin:0;align-self:center">Se actualiza sola cada 30 segundos'+(S.diaAt?' · última vez '+pad(S.diaAt.getHours())+":"+pad(S.diaAt.getMinutes()):"")+'</span>':"")+'</div>';
   if(S.diaRows===null){cargarDia(dia);return h+'<div class="card empty">Cargando</div>'}
   if(S.diaErr)return h+'<div class="card empty">'+esc(S.diaErr)+'<div style="margin-top:10px"><button class="btn" data-act="recargar-dia">Reintentar</button></div></div>';
   const rows=S.diaRows;const ts=turnos(rows);
@@ -445,7 +445,7 @@ function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;con
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
 }
-async function cargarDia(d){if(cargarDia.busy)return;cargarDia.busy=true;S.diaErr="";try{const r=await api("registros",{desde:d,hasta:d});if((S.dia||iso(new Date()))===d){S.diaRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.diaRows=[];S.diaErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarDia.busy=false;render()}
+async function cargarDia(d){if(cargarDia.busy)return;cargarDia.busy=true;S.diaErr="";try{const r=await api("registros",{desde:d,hasta:d});if((S.dia||iso(new Date()))===d){S.diaAt=new Date();S.diaRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.diaRows=[];S.diaErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarDia.busy=false;render()}
 function lunes(d){const x=parse(d);const k=(x.getDay()+6)%7;x.setDate(x.getDate()-k);return iso(x)}
 function reporteHtml(){
   if(!S.rDesde){S.rDesde=lunes(iso(new Date()));S.rHasta=addDays(S.rDesde,6)}
@@ -683,6 +683,12 @@ $("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.targe
   catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}});
 /* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
 function precargarCaras(){if(S.me&&(S.me.refDesc||S.personal.some(p=>p.refDesc))&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
+/* asistencia del día: se recarga sola mientras está abierta y es el día de hoy */
+setInterval(()=>{const hoy=iso(new Date());
+  if(S.screen!=="app"||S.tab!=="hoy"||document.visibilityState!=="visible"||!$("#modal").hidden||S.offline)return;
+  if((S.dia||hoy)!==hoy||S.diaRows===null)return;
+  const a=document.activeElement;if(a&&a.id==="dia")return;
+  const y=window.scrollY;cargarDia(hoy).then(()=>window.scrollTo(0,y))},30000);
 setInterval(()=>{const c=$("#clk");if(c){const n=new Date();c.textContent=pad(n.getHours())+":"+pad(n.getMinutes())}},5000);
 async function refrescar(){if(S.screen!=="app")return;await subirCola();try{await cargarInicio()}catch(e){if(e.net){S.offline=true;render()}}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.screen==="app"){gpsStart();refrescar()}else if(document.visibilityState==="hidden")gpsStop()});
