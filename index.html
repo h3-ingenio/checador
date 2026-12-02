@@ -108,7 +108,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
-.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.fx{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin:0}.fx legend{font-weight:700;padding:0 6px}.crew li{gap:10px}.crew .crew-ck{width:20px;height:20px;flex:none}.crew-img img,.crew-img .ph{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#ddd;display:block}.crew-bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.nom td.d.f{color:var(--bad)}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.fx{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin:0}.fx legend{font-weight:700;padding:0 6px}.crew li{gap:10px}.crew .crew-ck{width:20px;height:20px;flex:none}.crew-img img,.crew-img .ph{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#ddd;display:block}.crew-bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:520px){.crew li{flex-wrap:wrap}.crew-bt{width:100%;padding-left:84px;justify-content:flex-start}}
 .refbox{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:10px;padding:10px}.refbox img,.refbox .ph{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#ddd;flex:none}
 .mbox img.full{width:100%;border-radius:10px;background:#eee;min-height:200px;display:block}
@@ -530,7 +530,7 @@ function nominaCalc(){
   const ts=turnos(S.nRows||[]);const by={};
   ts.forEach(t=>{const r=t.e||t.s;const k=r.obraId+"|"+t.userId;const a=by[k]||(by[k]={obraId:r.obraId,obra:r.obra,userId:t.userId,nombre:t.nombre,d:{},falta:{},dom:false});
     if(t.fecha===dom){a.dom=true;return}const i=dias.indexOf(t.fecha);if(i<0)return;
-    if(t.e&&t.s)a.d[i]="X";else{if(a.d[i]!=="X")a.d[i]=0.5;a.falta[i]=t.e?"salida":"entrada"}});
+    if(t.e&&t.s)a.d[i]="O";else{if(a.d[i]!=="O")a.d[i]=0.5;a.falta[i]=t.e?"salida":"entrada"}});
   const obras=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
   const usu=Object.fromEntries(S.usuarios.map(u=>[u.id,u]));
   const out=[];
@@ -541,9 +541,9 @@ function nominaCalc(){
     Object.values(by).filter(a=>a.obraId===o.id).forEach(a=>gente.set(a.userId,a));
     if(!gente.size)return;
     const filas=[...gente.values()].sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(a=>{const u=usu[a.userId]||{};
-      const d=[0,1,2,3,4,5].map(i=>a.d[i]||"");const n=d.reduce((x,v)=>x+(v==="X"?1:v===0.5?0.5:0),0);
+      const hoy=iso(new Date());const d=[0,1,2,3,4,5].map(i=>a.d[i]||(dias[i]<hoy?"X":""));const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
       const pu=u.pu===""||u.pu==null?"":Number(u.pu);
-      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="X");
+      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O");
       const sinS=fs.filter(i=>a.falta[i]==="salida").map(i=>DIAS[(+i+1)%7]),sinE=fs.filter(i=>a.falta[i]==="entrada").map(i=>DIAS[(+i+1)%7]);
       if(sinS.length)obs.push("Sin salida: "+sinS.join(", "));if(sinE.length)obs.push("Sin entrada: "+sinE.join(", "));if(a.dom)obs.push("Checó el domingo");
       return {userId:a.userId,nombre:a.nombre||u.nombre||"",categoria:u.categoria||"",proveedor:u.proveedor||"",pu,dias:d,n,total:pu===""?null:pu*n,obs:obs.join(". ")}});
@@ -562,12 +562,12 @@ function nominaHtml(){
   if(S.nRows===null){cargarNom();return h+'<div class="card empty">Cargando</div>'}
   if(S.nErr)return h+'<div class="card empty">'+esc(S.nErr)+'</div>';
   const obras=nominaFiltrada();
-  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. X es día completo (entrada y salida) y 0.5 es día al que le faltó la salida o la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
+  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó y 0.5 es que le faltó la salida o la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
   if(!obras.length)return h+'<div class="card empty">'+(S.nObra?"Esta obra no tiene personal ni checadas en esta semana.":"No hay personal ni checadas en esta semana.")+'</div>';
   obras.forEach(o=>{const sub=o.filas.reduce((a,f)=>a+(f.total||0),0);const sinPu=o.filas.filter(f=>f.pu==="").length;
     h+='<div class="card"><h2>Obra: '+esc(o.nombre)+'</h2><div class="tw"><table class="dt nom"><thead><tr><th>No.</th><th>Nombre</th><th>Categoría</th><th>Proveedor</th><th class="r">P. U</th>'+DIAS_N.map(d=>'<th class="d">'+d.slice(0,3)+'</th>').join("")+'<th class="r">Total</th><th>Observaciones</th></tr></thead><tbody>'+
       o.filas.map((f,i)=>'<tr><td>'+(i+1)+'</td><td><button class="link" data-act="pago-edit" data-id="'+esc(f.userId)+'">'+esc(f.nombre)+'</button></td><td>'+esc(f.categoria)+'</td><td>'+esc(f.proveedor)+'</td><td class="r">'+(f.pu===""?'<span style="color:var(--warn)">falta</span>':money(f.pu))+'</td>'+
-        f.dias.map(v=>'<td class="d'+(v===0.5?" m":"")+'">'+(v==="X"?"X":v===0.5?"0.5":"")+'</td>').join("")+'<td class="r"><b>'+(f.total==null?(f.n?f.n+" días":""):money(f.total))+'</b></td><td class="obs">'+esc(f.obs)+'</td></tr>').join("")+
+        f.dias.map(v=>'<td class="d'+(v===0.5?" m":v==="X"?" f":"")+'">'+(v==="O"?"O":v==="X"?"X":v===0.5?"0.5":"")+'</td>').join("")+'<td class="r"><b>'+(f.total==null?(f.n?f.n+" días":""):money(f.total))+'</b></td><td class="obs">'+esc(f.obs)+'</td></tr>').join("")+
       '<tr class="tot"><td colspan="11" class="r">Subtotal</td><td class="r">'+money(sub)+'</td><td></td></tr></tbody></table></div>'+(sinPu?'<p class="hint" style="margin:10px 0 0;color:var(--warn)">'+sinPu+(sinPu===1?" persona no tiene":" personas no tienen")+' pago por día, así que no suman al subtotal.</p>':"")+'</div>'});
   return h;
 }
