@@ -303,7 +303,7 @@ function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto;return ne
   /* si en unos segundos no la toma sola, aparece el botón para tomarla a mano */
   const ponFoto=()=>{if(btnFoto)return;btnFoto=true;const b=document.createElement("button");b.className="btn";b.dataset.v="f";b.textContent="Tomar foto";bts.appendChild(b)};
   /* cámara de enfrente o de atrás; el celular recuerda la última que se usó (sirve si está fijo en una pared) */
-  const CK="checador-h3-cam-"+(otro?"otro":"yo");let cara=otro?"environment":"user";try{const g=localStorage.getItem(CK);if(g==="user"||g==="environment")cara=g}catch(e){}
+  const CK="checador-h3-cam-"+(auto?"fijo":otro?"otro":"yo");let cara=otro&&!auto?"environment":"user";try{const g=localStorage.getItem(CK);if(g==="user"||g==="environment")cara=g}catch(e){}
   const abrir=async()=>{try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}
     st=await navigator.mediaDevices.getUserMedia({video:{facingMode:cara,width:{ideal:1280},height:{ideal:960}},audio:false});v.srcObject=st;v.classList.toggle("esp",cara==="user");await v.play()};
   bts.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.v==="x")cerrar(null);else if(b.dataset.v==="f")foto();
@@ -549,10 +549,9 @@ function checarEquipoHtml(h,activas,toca){
   if(!ps.length)h+='<p class="empty">Esta obra no tiene personal. '+(isAdmin()?'Agrégalo en Obras, con el botón "Personal y caras".':'Pídele al administrador que lo agregue.')+'</p>';
   else{const env=S.sending&&S.sending!=="yo";const sinFoto=ps.filter(p=>!p.tieneRef).length;
     h+='<button class="btn primary" data-act="checar-cara" style="width:100%;margin-top:14px;padding:18px;font-size:19px"'+(S.sending?" disabled":"")+'>'+(env?'<span class="spin"></span> '+esc(S.sendMsg||"Enviando"):"Checar a una persona")+'</button>'+
-      '<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la cara de la persona. La app toma la foto sola, reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
+      fijoBt+'<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la cara de la persona. La app toma la foto sola, reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
       const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
       return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><span class="tag '+(t?"in":"out")+'">'+(t?"Le toca salida":"Le toca entrada")+'</span></li>'}).join("")+'</ul>'}
-  if(ps.length)h+=fijoBt;
   h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?"Entraste a las "+esc(S.ultima.hora)+".":"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
   return h+misHoyHtml();
 }
