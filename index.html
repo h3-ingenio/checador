@@ -400,7 +400,7 @@ function autoObra(){
   const c=obraCerca();if(c&&c.d<=c.o.radio*1.5&&S.obraSel!==c.o.id){S.obraSel=c.o.id;const s=$("#obra");if(s){s.value=S.obraSel;const g=$("#gps");if(g)g.outerHTML=gpsHtml()}autoObra.pinta()}
 }
 /* en la vista del supervisor la lista de personal depende de la obra, así que hay que volver a dibujar */
-autoObra.pinta=()=>{if(veTodo()&&S.screen==="app"&&S.tab==="checar"&&!S.done&&!S.sending)setTimeout(render,0)};
+autoObra.pinta=()=>{if(!esBase()&&S.screen==="app"&&S.tab==="checar"&&!S.done&&!S.sending)setTimeout(render,0)};
 const PREC_MAX=300;
 function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=PREC_MAX)}
 function tocaSalidaDe(u){return !!(u&&u.tipo==="entrada"&&Date.now()-new Date(u.ts).getTime()<20*3600e3)}
@@ -483,7 +483,7 @@ function checarHtml(){
   let h='<div class="card"><div class="clock"><div class="t" id="clk">'+pad(now.getHours())+":"+pad(now.getMinutes())+'</div><div class="d">'+fmtLargo(now)+'</div></div>'+
     '<div class="estado">'+(toca?'Entraste a las <b>'+esc(S.ultima.hora)+'</b> en '+esc(S.ultima.obra)+(S.ultima.fecha!==iso(now)?" ("+fmtD(S.ultima.fecha)+")":"")+'. Te toca checar la salida.':S.mias.length?"Te toca checar la entrada.":"Todavía no has checado hoy.")+'</div>';
   if(!activas.length)return h+'<p class="empty">Todavía no hay obras dadas de alta. '+(isAdmin()?'Agrégalas en la pestaña Obras.':'Avísale al administrador.')+'</p></div>';
-  if(veTodo())return checarEquipoHtml(h,activas,toca);
+  return checarEquipoHtml(h,activas,toca);
   h+='<label class="f" style="margin-bottom:12px">Obra<select class="sel" id="obra" data-act-change="obra"><option value="">Elige la obra</option>'+activas.map(o=>'<option value="'+esc(o.id)+'"'+(S.obraSel===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select></label>'+
     '<button class="big'+(toca?" salida":"")+'" data-act="checar"'+(S.sending?" disabled":"")+(gpsOk()||S.sending?"":' style="opacity:.6"')+'>'+(S.sending?'<span class="spin"></span> '+(S.sendMsg||"Enviando"):(toca?"Checar salida":"Checar entrada")+'<small>'+(gpsOk()?"Se abre la cámara para tomarte una selfie":"Primero activa tu ubicación")+'</small>')+'</button>'+gpsHtml()+'</div>';
   return h+misHoyHtml();
@@ -502,7 +502,7 @@ function checarEquipoHtml(h,activas,toca){
 }
 function misHoyHtml(){
   const hoy=iso(new Date());const l=S.mias.filter(r=>r.fecha===hoy).slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
-  if(!l.length)return "";const eq=veTodo();
+  if(!l.length)return "";const eq=veTodo()||l.some(r=>r.userId!==S.me.id);
   return '<div class="card"><h2>'+(eq?"Checadas de hoy desde tu celular":"Tus checadas de hoy")+'</h2><ul class="mine">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;color:var(--muted)">'+(eq?'<b style="color:var(--ink)">'+esc(r.userId===S.me.id?"Tú":r.nombre)+'</b> · ':"")+esc(r.obra)+'</span>'+flags(r)+'</li>').join("")+'</ul></div>';
 }
  function flags(r){return (r.editado?'<span class="tag out" title="'+esc(r.editado)+'">Corregida</span>':"")+(r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.vivo==="sin"?'<span class="tag warn" title="La foto se tomó sin la prueba de voltear la cabeza">Sin prueba de vida</span>':"")+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.base?'<span class="tag" title="Checada en la tablet fija de la obra">Base fija</span>':(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':""))}
@@ -704,7 +704,7 @@ function ajustesHtml(){
 function usuariosHtml(){
   const rk={admin:0,supervisor:1,trabajador:2,base:3};const l=S.usuarios.filter(u=>u.rol!=="personal").slice().sort((a,b)=>rk[a.rol]-rk[b.rol]||String(a.nombre).localeCompare(b.nombre));
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Usuarios</h2><button class="btn primary" data-act="user-new">Nuevo usuario</button></div>'+
-    '<p class="hint">Aquí van solo las personas que entran a la app. El personal de obra no necesita usuario: se agrega en Obras, con "Personal y caras", y su supervisor lo checa con foto. Un trabajador con usuario solo checa y ve sus propias checadas. Un supervisor además ve la asistencia y el reporte de todos. El administrador también da de alta obras y usuarios.</p>'+
+    '<p class="hint">Aquí van solo las personas que entran a la app. El personal de obra no necesita usuario: se agrega en Obras, con "Personal y caras", y su supervisor lo checa con foto. Un trabajador con usuario puede checar a todo el personal de la obra con foto y ve sus propias checadas, pero no ve reportes. Un supervisor además ve la asistencia y el reporte de todos. El administrador también da de alta obras y usuarios.</p>'+
     '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.rol==="base"?" de "+esc((S.obras.find(o=>o.id===(u.obras||[])[0])||{}).nombre||"?"):"")+(u.activo?"":" · desactivado")+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
 }
 function userModal(u,obraId){
@@ -713,7 +713,7 @@ function userModal(u,obraId){
     '<label class="f">Nombre completo<input class="inp" name="nombre" value="'+esc(v.nombre||"")+'"></label>'+
     '<label class="f">Usuario para entrar<input class="inp" name="usuario" value="'+esc(v.usuario||"")+'" placeholder="juan.perez" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'+
     '<label class="f">'+(u?"Contraseña nueva (déjala vacía para no cambiarla)":"Contraseña")+'<input class="inp" name="clave" type="text" autocomplete="new-password" placeholder="mínimo 4 caracteres"></label>'+
-    '<label class="f">Rol<select class="sel" name="rol">'+["trabajador","supervisor","admin","base"].map(r=>'<option value="'+r+'"'+(v.rol===r?" selected":"")+'>'+({trabajador:"Trabajador: solo checa",supervisor:"Supervisor: ve la asistencia de todos",admin:"Administrador: además maneja obras y usuarios",base:"Base fija: tablet en la entrada de una obra"})[r]+'</option>').join("")+'</select></label>'+
+    '<label class="f">Rol<select class="sel" name="rol">'+["trabajador","supervisor","admin","base"].map(r=>'<option value="'+r+'"'+(v.rol===r?" selected":"")+'>'+({trabajador:"Trabajador: checa al personal de la obra y a sí mismo",supervisor:"Supervisor: además ve la asistencia y el reporte",admin:"Administrador: además maneja obras y usuarios",base:"Base fija: tablet en la entrada de una obra"})[r]+'</option>').join("")+'</select></label>'+
     '<label class="f" id="uf-obra"'+(v.rol==="base"?"":" hidden")+'>Obra donde va a estar la base fija<select class="sel" name="obraBase"><option value="">Elige la obra</option>'+S.obras.filter(o=>o.activa).map(o=>'<option value="'+esc(o.id)+'"'+((v.obras||[])[0]===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select><span class="hint" style="margin:4px 0 0">En la tablet entras con este usuario y se queda en modo base: cada trabajador checa solo con su cara. No ve reportes ni nómina.</span></label>'+
     (u?'<label class="row" style="font-size:14px"><input type="checkbox" name="activo"'+(v.activo?" checked":"")+'> Activo (si lo desmarcas, ya no puede entrar)</label>':"")+
     '</form>'+(u&&u.rol!=="base"?'<ul class="list crew" style="margin-top:12px"><li><span class="crew-img" id="ref-img-'+esc(u.id)+'">'+((S.refCache||{})[u.id]?'<img src="'+esc(S.refCache[u.id])+'" alt="">':'<span class="ph"></span>')+'</span><div class="grow"><b>Foto de cara</b><div class="sub" id="ref-st-'+esc(u.id)+'">'+refSt(u)+'</div></div><span id="ref-bt-'+esc(u.id)+'">'+refBt(u)+'</span></li></ul><p class="hint" id="ref-msg" style="margin:6px 0 0">Con esta foto se revisa su cara cada vez que checa con su usuario.</p>':
