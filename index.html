@@ -272,15 +272,22 @@ function camaraViva(otro,nombre){return new Promise(async resolve=>{
       if(Math.abs(g-base)>0.22){lado=Math.sign(g-base);return true}return false}},
     {t:"Ahora hacia el otro lado",ok:g=>(g-base)*lado<-0.22},{t:"Ahora de frente, sin moverse",ok:g=>Math.abs(g-base)<0.1}];
   const box=document.createElement("div");box.className="viva";
-  box.innerHTML='<video playsinline muted autoplay'+(otro?"":' class="esp"')+'></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="pasos"><i></i><i></i><i></i></div><div class="bts"><button class="btn" data-v="x">Cancelar</button></div></div>';
+  box.innerHTML='<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="pasos"><i></i><i></i><i></i></div><div class="bts"><button class="btn" data-v="x">Cancelar</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
   document.body.appendChild(box);const v=box.querySelector("video"),ins=box.querySelector(".ins"),sub=box.querySelector(".sub"),ov=box.querySelector(".ovalo"),pi=[...box.querySelectorAll(".pasos i")],bts=box.querySelector(".bts");
   let st=null,fin=false,paso=0,sinCara=0,t0=Date.now(),sinBtn=false;
   const cerrar=r=>{if(fin)return;fin=true;try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}box.remove();resolve(r)};
   const foto=vivo=>{const w=v.videoWidth,h=v.videoHeight,k=Math.min(1,1280/Math.max(w,h));const cv=document.createElement("canvas");cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
     cv.toBlob(b=>cerrar(b?{file:b,vivo}:null),"image/jpeg",0.9)};
   const ponSin=()=>{if(sinBtn)return;sinBtn=true;const b=document.createElement("button");b.className="btn";b.dataset.v="s";b.textContent="Tomar foto sin la prueba";bts.appendChild(b)};
-  bts.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.v==="x")cerrar(null);else if(b.dataset.v==="s")foto("sin")});
-  try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:otro?"environment":"user",width:{ideal:1280},height:{ideal:960}},audio:false});v.srcObject=st;await v.play()}
+  /* cámara de enfrente o de atrás; el celular recuerda la última que se usó (sirve si está fijo en una pared) */
+  const CK="checador-h3-cam-"+(otro?"otro":"yo");let cara=otro?"environment":"user";try{const g=localStorage.getItem(CK);if(g==="user"||g==="environment")cara=g}catch(e){}
+  const abrir=async()=>{try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}
+    st=await navigator.mediaDevices.getUserMedia({video:{facingMode:cara,width:{ideal:1280},height:{ideal:960}},audio:false});v.srcObject=st;v.classList.toggle("esp",cara==="user");await v.play()};
+  bts.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.v==="x")cerrar(null);else if(b.dataset.v==="s")foto("sin");
+    else if(b.dataset.v==="c"){cara=cara==="user"?"environment":"user";try{localStorage.setItem(CK,cara)}catch(e){}
+      paso=0;lado=0;base=null;bs=[];pi.forEach(x=>x.classList.remove("ok"));if(ins.textContent!=="Cargando la revisión de cara")ins.textContent=pasos[0].t;
+      try{await abrir()}catch(e){cerrar({error:"No se pudo abrir esa cámara."})}}});
+  try{await abrir()}
   catch(e){cerrar({error:"No se pudo abrir la cámara. Dale permiso de cámara a esta página en los ajustes del navegador."});return}
   ins.textContent="Cargando la revisión de cara";
   try{await faLoad()}catch(e){ins.textContent="No se pudo cargar la revisión de cara";sub.textContent="Puedes tomar la foto sin la prueba; la checada queda marcada.";ponSin();return}
