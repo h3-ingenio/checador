@@ -1,7 +1,7 @@
 // Guarda la página en el celular para que abra aunque no haya internet.
 // Primero intenta traer la versión nueva; si no hay conexión, usa la guardada.
 // La librería y los modelos de reconocimiento de cara se guardan la primera vez que se bajan.
-const CACHE = 'checador-h3-v2';
+const CACHE = 'checador-h3-v3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FACE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
 self.addEventListener('install', e => {
@@ -23,7 +23,8 @@ self.addEventListener('fetch', e => {
   }
   if (new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then(res => {
+    // no-cache: siempre pregunta a GitHub si hay versión nueva, para que los cambios lleguen al momento
+    fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then(res => {
       if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('./') : undefined)).then(r => r || Response.error()))
