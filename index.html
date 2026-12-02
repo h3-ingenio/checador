@@ -112,6 +112,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .viva .ovalo{position:absolute;left:50%;top:42%;width:62vmin;height:80vmin;transform:translate(-50%,-50%);border:4px solid rgba(255,255,255,.75);border-radius:50%;pointer-events:none;transition:border-color .2s}.viva .ovalo.ok{border-color:#3ddc84}
 .viva .pie{background:#111;color:#fff;padding:16px 18px calc(16px + env(safe-area-inset-bottom));text-align:center}.viva .ins{font-size:21px;font-weight:700;margin:0 0 6px}.viva .sub{font-size:14px;opacity:.75;margin:0 0 12px;min-height:18px}
 .viva .pasos{display:flex;gap:8px;justify-content:center;margin:0 0 14px}.viva .pasos i{width:34px;height:6px;border-radius:3px;background:#444}.viva .pasos i.ok{background:#3ddc84}
+.viva .top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:12px;padding:12px 16px;background:rgba(0,0,0,.55);color:#fff;z-index:2}.viva .top b{font-size:22px;color:#e2231a}.viva .top span{flex:1;font-size:17px;font-weight:700}.viva .top .clk{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;flex:none}
 .viva .bts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.viva .bts .btn{background:#2a2a2a;color:#fff;border-color:#444}
 .kb{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg)}.kb .kt{display:flex;align-items:center;gap:12px;padding:14px 18px;background:var(--ink);color:#fff}.kb .kt b{font-size:26px;color:var(--red)}.kb .kt .on{flex:1;font-size:18px;font-weight:700}.kb .kt .clk{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
 .kb .km{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:18px;text-align:center}.kb .go{width:min(80vw,460px);aspect-ratio:1;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:34px;font-weight:800;box-shadow:0 12px 40px rgba(210,32,47,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer}.kb .go small{font-size:17px;font-weight:600;opacity:.9}.kb .go:disabled{opacity:.6}
@@ -208,12 +209,15 @@ function baseHtml(){const o=S.obras[0];const now=new Date();
   }else if(S.base&&S.base.paso==="confirmar"){const p=S.base.p;const t=tocaSalidaDe(p.ultima);
     h+='<p class="hint" style="margin:0;font-size:18px">¿Eres tú?</p><p class="quien">'+esc(p.nombre)+'</p><p class="ok-big" style="color:'+(t?"var(--ink)":"var(--red)")+'">'+(t?"Salida":"Entrada")+'</p>'+
       '<div class="row" style="gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" data-act="base-noyo" style="padding:16px 22px;font-size:17px">No soy yo</button><button class="btn primary" data-act="base-yo" data-id="'+esc(p.id)+'" style="padding:16px 28px;font-size:19px">Sí, checar <span id="base-cuenta">'+S.base.cuenta+'</span></button></div>';
+  }else if(S.base&&S.base.paso==="ya"){
+    h+='<p class="quien">'+esc(S.base.p.nombre)+'</p><p class="ok-big">Ya quedó tu checada</p><p class="hint" style="font-size:17px">Para la siguiente espera un par de minutos.</p>';
   }else if(S.done){const r=S.done;
     h+='<div class="ck" style="transform:scale(1.4)">'+ICON.check+'</div><p class="quien">'+esc(r.nombre)+'</p><p class="ok-big">'+(r.tipo==="salida"?"Salida":"Entrada")+' '+esc(r.hora)+'</p>'+
       (r.cara==="no"?'<p class="warnbox">La cara no coincidió. La checada quedó marcada para revisarla.</p>':"")+
       (r.pendiente?'<p class="hint">Sin internet: se guardó en la tablet y se sube sola.</p>':"")+'<button class="btn primary" data-act="done-ok" style="padding:14px 40px;font-size:18px">Listo</button>';
   }else{
     h+='<button class="go" data-act="base-checar"'+(S.sending?" disabled":"")+'>'+(S.sending?'<span class="spin"></span><small>'+esc(S.sendMsg||"Un momento")+'</small>':'Checar<small>Toca aquí y<br>mira la cámara</small>')+'</button>'+
+      (S.basePausa&&!S.sending?'<button class="btn" data-act="base-auto" style="padding:14px 22px;font-size:17px">Encender la cámara automática</button>':"")+
       (!S.personal.length?'<p class="warnbox">Esta obra no tiene personal dado de alta. Agrégalo en Obras, con "Personal y caras".</p>':sinFoto?'<p class="hint">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara; para checar tendrán que escoger su nombre.</p>':"");
     const hoy=iso(now);const l=S.mias.filter(r=>r.fecha===hoy).slice().sort((a,b)=>String(b.ts).localeCompare(String(a.ts))).slice(0,6);
     if(l.length)h+='<ul class="ult">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;text-align:left">'+esc(r.nombre)+'</span>'+flags(r)+'</li>').join("")+'</ul>';
@@ -248,28 +252,45 @@ async function baseChecar(){
   if(S.sending||!S.obras[0])return;S.obraSel=S.obras[0].id;S.base=null;S.done=null;
   const r=await camaraViva(false,"");if(!r)return;
   if(r.error){openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
+  await baseProcesa(r)}
+async function baseProcesa(r){
   S.sending="base";S.sendMsg="Buscando quién eres";render();
   const quien=await identificar(r.file,S.personal);
   S.sending=false;S.sendMsg="";
-  if(quien){S.base={paso:"confirmar",p:quien,foto:r,cuenta:6};baseCuenta()}
-  else S.base={paso:"elegir",foto:r,msg:"No te reconocí"};
+  const rec=quien&&S.baseRec&&S.baseRec[quien.id];
+  if(quien&&rec&&Date.now()-rec<120000){S.base={paso:"ya",p:quien};render();
+    setTimeout(()=>{if(S.base&&S.base.paso==="ya"){S.base=null;render()}},4000);return}
+  if(quien){S.base={paso:"confirmar",p:quien,foto:r,cuenta:S.basePausa?6:4};baseCuenta()}
+  else{S.base={paso:"elegir",foto:r,msg:"No te reconocí"};
+    /* si nadie escoge nombre, regresa sola a la cámara */
+    const b=S.base;setTimeout(()=>{if(S.base===b){S.base=null;render()}},25000)}
   render();
 }
+/* modo automático: la cámara se queda prendida y checa a quien se pare enfrente */
+async function baseAuto(){
+  if(!esBase()||S.basePausa||S.base||S.done||S.sending||baseAuto.abierta||!S.obras[0]||S.screen!=="app"||!$("#modal").hidden||document.visibilityState!=="visible")return;
+  S.obraSel=S.obras[0].id;baseAuto.abierta=true;
+  const r=await camaraViva(false,"",{auto:true,titulo:S.obras[0].nombre});baseAuto.abierta=false;
+  if(!r){if(baseAuto.oculta){baseAuto.oculta=false;return}S.basePausa=true;render();return}
+  if(r.error){S.basePausa=true;render();openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
+  await baseProcesa(r)}
 /* si nadie toca nada, se confirma sola a los 6 segundos */
 function baseCuenta(){clearTimeout(baseCuenta.t);baseCuenta.t=setTimeout(()=>{const b=S.base;if(!b||b.paso!=="confirmar")return;b.cuenta--;
   if(b.cuenta<=0){baseYo(b.p.id);return}const c=$("#base-cuenta");if(c)c.textContent=b.cuenta;baseCuenta()},1000)}
 async function baseYo(id){const b=S.base;if(!b||!b.foto)return;clearTimeout(baseCuenta.t);S.base=null;S.personaCheck=id;
   await checar(b.foto.file,b.foto.vivo);
-  if(S.done){const d=S.done;setTimeout(()=>{if(S.done===d&&esBase()){S.done=null;render()}},8000)}}
+  if(S.done){S.baseRec=S.baseRec||{};S.baseRec[id]=Date.now();const d=S.done;setTimeout(()=>{if(S.done===d&&esBase()){S.done=null;render()}},S.basePausa?8000:4000)}}
 function giro(lm){const p=lm.positions;const c=(a,b)=>{let x=0,y=0;for(let i=a;i<=b;i++){x+=p[i].x;y+=p[i].y}return {x:x/(b-a+1),y:y/(b-a+1)}};
   const e1=c(36,41),e2=c(42,47),mx=(e1.x+e2.x)/2,d=Math.hypot(e2.x-e1.x,e2.y-e1.y)||1;return (p[30].x-mx)/d}
 function detectarViva(v,opts){return faceapi.detectSingleFace(v,opts).withFaceLandmarks(true)}
-function camaraViva(otro,nombre){return new Promise(async resolve=>{
+/* auto: la cámara se queda prendida esperando a que alguien se pare enfrente (base fija sin tocar la pantalla) */
+function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto;return new Promise(async resolve=>{
   const box=document.createElement("div");box.className="viva";
-  box.innerHTML='<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="bts"><button class="btn" data-v="x">Cancelar</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
+  box.innerHTML=(auto?'<div class="top"><b>H3</b><span>'+esc(cfg.titulo||"")+'</span><span class="clk"></span></div>':"")+'<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="bts"><button class="btn" data-v="x">'+(auto?"Pausar":"Cancelar")+'</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
+  if(auto){const ck=box.querySelector(".clk");const tk=()=>{const d=new Date();ck.textContent=pad(d.getHours())+":"+pad(d.getMinutes())};tk();const iv=setInterval(()=>{if(!box.isConnected)clearInterval(iv);else tk()},5000)}
   document.body.appendChild(box);const v=box.querySelector("video"),ins=box.querySelector(".ins"),sub=box.querySelector(".sub"),ov=box.querySelector(".ovalo"),bts=box.querySelector(".bts");
   let st=null,fin=false,bien=0,sinCara=0,t0=Date.now(),btnFoto=false;
-  const cerrar=r=>{if(fin)return;fin=true;try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}box.remove();resolve(r)};
+  const cerrar=r=>{if(fin)return;fin=true;camaraViva.cerrar=null;try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}box.remove();resolve(r)};camaraViva.cerrar=cerrar;
   const foto=()=>{if(fin)return;const w=v.videoWidth,h=v.videoHeight,k=Math.min(1,1280/Math.max(w,h));const cv=document.createElement("canvas");cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
     cv.toBlob(b=>cerrar(b?{file:b,vivo:""}:null),"image/jpeg",0.9)};
   /* si en unos segundos no la toma sola, aparece el botón para tomarla a mano */
@@ -283,17 +304,18 @@ function camaraViva(otro,nombre){return new Promise(async resolve=>{
       try{await abrir()}catch(e){cerrar({error:"No se pudo abrir esa cámara."})}}});
   try{await abrir()}
   catch(e){cerrar({error:"No se pudo abrir la cámara. Dale permiso de cámara a esta página en los ajustes del navegador."});return}
-  const msg=otro?"Que "+(nombre?nombre.split(" ")[0]:"la persona")+" mire a la cámara":"Mira a la cámara";
+  const msg=auto?"Párate frente a la cámara":otro?"Que "+(nombre?nombre.split(" ")[0]:"la persona")+" mire a la cámara":"Mira a la cámara";
   ins.textContent="Cargando la revisión de cara";
-  try{await faLoad()}catch(e){ins.textContent=msg;sub.textContent="Toca Tomar foto cuando la cara se vea bien.";ponFoto();return}
-  t0=Date.now();ins.textContent=msg;sub.textContent="Con la cara dentro del óvalo";
+  try{await faLoad()}catch(e){if(auto){cerrar({error:"No se pudo cargar la revisión de cara. Revisa el internet de la tablet."});return}ins.textContent=msg;sub.textContent="Toca Tomar foto cuando la cara se vea bien.";ponFoto();return}
+  t0=Date.now();ins.textContent=msg;sub.textContent=auto?"La app te reconoce sola, no toques nada":"Con la cara dentro del óvalo";
   const opts=new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5});
   const loop=async()=>{if(fin)return;
-    if(Date.now()-t0>6000)ponFoto();
+    if(!auto&&Date.now()-t0>6000)ponFoto();
     try{const r=v.readyState>=2?await detectarViva(v,opts):null;
-      if(!r){bien=0;sinCara++;ov.classList.remove("ok");if(sinCara>4)sub.textContent="No veo la cara. Acércate y busca buena luz.";}
+      if(!r){bien=0;sinCara++;ov.classList.remove("ok");if(!auto&&sinCara>4)sub.textContent="No veo la cara. Acércate y busca buena luz.";else if(auto)sub.textContent="La app te reconoce sola, no toques nada";
+        setTimeout(loop,auto&&sinCara>10?300:90);return}
       else{sinCara=0;ov.classList.add("ok");
-        if(r.detection.box.width<v.videoWidth*0.18){bien=0;sub.textContent="Acércate un poco más"}
+        if(r.detection.box.width<v.videoWidth*(auto?0.2:0.18)){bien=0;sub.textContent="Acércate un poco más"}
         else if(Math.abs(giro(r.landmarks))>0.3){bien=0;sub.textContent="Mira de frente a la cámara"}
         else{bien++;sub.textContent="No te muevas";if(bien>=4){ins.textContent="Listo";foto();return}}}}catch(e){}
     setTimeout(loop,90)};
@@ -468,7 +490,7 @@ function render(){
   const app=$("#app");
   if(S.screen==="loading"){app.innerHTML='<div class="loading">Cargando</div>';return}
   if(S.screen==="login"){app.innerHTML=loginHtml();const f=document.querySelector(".login input");if(f&&!document.activeElement.closest(".login"))f.focus();return}
-  if(esBase()){app.innerHTML=baseHtml();baseDespierta();return}
+  if(esBase()){app.innerHTML=baseHtml();baseDespierta();clearTimeout(baseAuto.t);baseAuto.t=setTimeout(baseAuto,600);return}
   const tabs=[["checar","Checar"]].concat(veTodo()?[["hoy","Asistencia del día"],["reporte","Reporte"]]:[["mias","Mis checadas"]]).concat(isAdmin()?[["nomina","Nómina"],["obras","Obras"],["usuarios","Usuarios"],["ajustes","Ajustes"]]:[]);
   if(!tabs.some(t=>t[0]===S.tab))S.tab="checar";
   let h='<header class="top"><div class="wm"><b>H3</b><span>CHECADOR<br>DE ASISTENCIA</span></div><div class="who"><b>'+esc(S.me.nombre)+'</b>'+esc(ROL[S.me.rol]||"")+'</div><button class="icon-btn" data-act="menu" aria-label="Opciones">'+ICON.dots+'</button></header>'+
@@ -816,6 +838,7 @@ const A={
       openModal('<h2>Nómina lista</h2><p>'+esc(r.name)+'</p><p class="hint">Quedó en tu Drive, en la carpeta "Checador H3 - reportes". Trae una hoja por obra y el total ya está con fórmula.</p><div class="acts"><a class="btn" href="'+esc(r.xlsx)+'" target="_blank" rel="noopener">Descargar Excel</a><a class="btn primary" href="'+esc(r.url)+'" target="_blank" rel="noopener">Abrir en Sheets</a></div>')}
     catch(e){toast(e.message)}t.disabled=false;t.textContent=old},
   "base-checar":()=>baseChecar(),
+  "base-auto":()=>{S.basePausa=false;S.base=null;S.done=null;render()},
   "checar-cara":()=>checarCara(),
   "id-si":async t=>{clearTimeout(idConfirmar.t);const r=S.idFoto;S.idFoto=null;closeModal();if(!r)return;S.personaCheck=t.dataset.id;await checar(r.file,r.vivo)},
   "id-no":()=>idElegir(personalDe(S.obraSel),"¿Quién es?"),
@@ -896,8 +919,10 @@ $("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.targe
 /* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
 function precargarCaras(){if(S.me&&(S.me.refDesc||S.personal.some(p=>p.refDesc))&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
 /* base fija: cada 10 minutos baja otra vez el personal y sus fotos, por si hubo cambios */
+/* por si algo dejó la base sin cámara (un aviso que se cerró, etc.), vuelve a intentar cada 5 segundos */
+setInterval(()=>{if(esBase())baseAuto()},5000);
 setInterval(()=>{if(esBase()&&S.screen==="app"&&!S.offline&&!S.sending&&!S.done&&!S.base&&$("#modal").hidden)cargarInicio().catch(()=>{})},600000);
-document.addEventListener("visibilitychange",()=>{if(esBase()&&document.visibilityState==="visible")baseDespierta()});
+document.addEventListener("visibilitychange",()=>{if(!esBase())return;if(document.visibilityState==="visible"){baseDespierta();setTimeout(baseAuto,600)}else if(baseAuto.abierta&&camaraViva.cerrar){S.basePausa=false;baseAuto.oculta=true;camaraViva.cerrar(null)}});
 /* asistencia del día: se recarga sola mientras está abierta y es el día de hoy */
 setInterval(()=>{const hoy=iso(new Date());
   if(S.screen!=="app"||S.tab!=="hoy"||document.visibilityState!=="visible"||!$("#modal").hidden||S.offline)return;
