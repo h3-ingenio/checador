@@ -90,7 +90,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .dt tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 .shot{display:flex;align-items:center;gap:8px}
 .shot img{width:38px;height:38px;border-radius:8px;object-fit:cover;background:#eee;border:0;cursor:pointer}
-.shot .ph{width:38px;height:38px;border-radius:8px;background:#eee}
+.shot .mt{display:block;font-size:11.5px;font-weight:500;color:var(--muted);line-height:1.25}.shot .mt.ok{color:#1d7a3e}.shot .mt.no{color:var(--bad)}.shot .ph{width:38px;height:38px;border-radius:8px;background:#eee}
 .filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
 .filters label.f{min-width:140px;flex:1}
 .list{list-style:none;padding:0;margin:0}
@@ -108,7 +108,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
-.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.crew li{gap:10px}.crew .crew-ck{width:20px;height:20px;flex:none}.crew-img img,.crew-img .ph{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#ddd;display:block}.crew-bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.fx{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin:0}.fx legend{font-weight:700;padding:0 6px}.crew li{gap:10px}.crew .crew-ck{width:20px;height:20px;flex:none}.crew-img img,.crew-img .ph{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#ddd;display:block}.crew-bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:520px){.crew li{flex-wrap:wrap}.crew-bt{width:100%;padding-left:84px;justify-content:flex-start}}
 .refbox{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:10px;padding:10px}.refbox img,.refbox .ph{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#ddd;flex:none}
 .mbox img.full{width:100%;border-radius:10px;background:#eee;min-height:200px;display:block}
@@ -408,7 +408,7 @@ function misHoyHtml(){
   if(!l.length)return "";const eq=veTodo();
   return '<div class="card"><h2>'+(eq?"Checadas de hoy desde tu celular":"Tus checadas de hoy")+'</h2><ul class="mine">'+l.map(r=>'<li><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span><b style="font-variant-numeric:tabular-nums">'+esc(r.hora)+'</b><span style="flex:1;color:var(--muted)">'+(eq?'<b style="color:var(--ink)">'+esc(r.userId===S.me.id?"Tú":r.nombre)+'</b> · ':"")+esc(r.obra)+'</span>'+flags(r)+'</li>').join("")+'</ul></div>';
 }
-function flags(r){return (r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
+ function flags(r){return (r.editado?'<span class="tag out" title="'+esc(r.editado)+'">Corregida</span>':"")+(r.pendiente?'<span class="tag in">Por subir</span>':"")+(r.offline?'<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">Sin internet al checar</span>':"")+caraTag(r)+(r.fuera===true?'<span class="tag warn">Fuera del radio</span>':"")+(r.lat===""||r.lat==null?'<span class="tag warn">Sin ubicación</span>':"")}
 
 /* turnos: cada entrada con su salida */
 function turnos(rows){
@@ -418,7 +418,9 @@ function turnos(rows){
   function t(e,s){return {fecha:e.fecha,userId:e.userId,nombre:e.nombre,obraId:e.obraId,obra:e.obra,e,s,horas:s?(new Date(s.ts)-new Date(e.ts))/3600e3:null}}
   return out.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.nombre).localeCompare(String(b.nombre)));
 }
-function shot(r){if(!r)return '<span class="shot"><span class="ph"></span>Sin checar</span>';return '<span class="shot">'+(r.thumb?'<img src="'+esc(r.thumb)+'" alt="Selfie de '+esc(r.nombre)+'" data-act="foto" data-id="'+esc(r.id)+'">':'<span class="ph"></span>')+'<b>'+esc(r.hora)+'</b></span>'}
+function shot(r){if(!r)return '<span class="shot"><span class="ph"></span>Sin checar</span>';return '<span class="shot">'+(r.thumb?'<img src="'+esc(r.thumb)+'" alt="Selfie de '+esc(r.nombre)+'" data-act="foto" data-id="'+esc(r.id)+'">':'<span class="ph"></span>')+'<span><b>'+esc(r.hora)+'</b>'+shotMeta(r)+'</span></span>'}
+function shotMeta(r){let h="";if(r.caraAws!==""&&r.caraAws!=null)h+='<span class="mt '+(r.caraAws>=90?"ok":"no")+'" title="Parecido de la cara según Amazon">Amazon '+Math.round(r.caraAws)+'%</span>';
+  if(r.editado)h+='<span class="mt" title="'+esc(r.editado)+'">Corregida</span>';else if(r.nota==="Agregada a mano")h+='<span class="mt">A mano</span>';return h}
 function hoyHtml(){
   const dia=S.dia||iso(new Date());
   let h='<div class="filters"><label class="f">Día<input class="inp" type="date" id="dia" value="'+dia+'" max="'+iso(new Date())+'"></label><button class="btn" data-act="dia-hoy">Hoy</button><button class="btn" data-act="recargar-dia">Actualizar</button></div>';
@@ -459,8 +461,9 @@ function reporteHtml(){
   h+='<div class="card"><h2>Horas por persona</h2><p class="hint">Del '+fmtD(S.rDesde)+' al '+fmtD(S.rHasta)+'. Las horas cuentan de cada entrada a su salida. Un turno sin salida no suma horas.</p><div class="tw"><table class="dt"><thead><tr><th>Persona</th><th class="r">Días</th><th class="r">Horas</th><th>Por obra</th><th class="r">Sin salida</th><th class="r">Fuera del radio</th><th class="r">Cara no coincide</th></tr></thead><tbody>'+
     list.map(a=>'<tr><td><b>'+esc(a.nombre)+'</b></td><td class="r">'+a.dias.size+'</td><td class="r">'+fmtH(a.horas)+'</td><td style="white-space:normal;min-width:180px">'+Object.keys(a.obras).map(o=>esc(o)+' '+fmtH(a.obras[o])).join("<br>")+'</td><td class="r">'+(a.sin?'<span class="tag bad">'+a.sin+'</span>':"0")+'</td><td class="r">'+(a.fuera?'<span class="tag warn">'+a.fuera+'</span>':"0")+'</td><td class="r">'+(a.cara?'<span class="tag bad">'+a.cara+'</span>':"0")+'</td></tr>').join("")+
     '<tr class="tot"><td>Total</td><td></td><td class="r">'+fmtH(tot)+'</td><td></td><td></td><td></td><td></td></tr></tbody></table></div></div>';
-  h+='<div class="card"><h2>Detalle</h2><div class="tw"><table class="dt"><thead><tr><th>Fecha</th><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th></tr></thead><tbody>'+
-    ts.map(t=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td></tr>').join("")+'</tbody></table></div></div>';
+  h+='<div class="card"><h2>Detalle</h2><div class="tw"><table class="dt"><thead><tr><th>Fecha</th><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th>'+(isAdmin()?'<th></th>':"")+'</tr></thead><tbody>'+
+    ts.map((t,i)=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td>'+(isAdmin()?'<td class="r"><button class="btn sm" data-act="turno-edit" data-i="'+i+'">Corregir</button></td>':"")+'</tr>').join("")+'</tbody></table></div>'+(isAdmin()?'<p class="hint" style="margin:10px 0 0">Con Corregir puedes cambiar la hora o la obra, borrar una checada o agregar la que falte. Cada cambio queda anotado con tu nombre y el motivo.</p>':"")+'</div>';
+  S.rTurnos=ts;
   return h;
 }
 async function cargarRep(){if(cargarRep.busy)return;cargarRep.busy=true;S.rErr="";const k=S.rDesde+S.rHasta;try{const r=await api("registros",{desde:S.rDesde,hasta:S.rHasta});if(k===S.rDesde+S.rHasta){S.rRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.rRows=[];S.rErr=e.net?"Sin internet. El reporte necesita conexión.":e.message}cargarRep.busy=false;render()}
@@ -505,6 +508,17 @@ function personaModal(p,oid){
 }
 /* después de cambiar personal o fotos, vuelve a bajar la lista para poder checar (también sin internet) */
 function refrescarPersonal(){clearTimeout(refrescarPersonal.t);refrescarPersonal.t=setTimeout(()=>{cargarInicio().catch(()=>{})},800)}
+function turnoModal(t){
+  const obs=S.obras;
+  const parte=(r,tipo)=>{const n=tipo==="entrada"?"Entrada":"Salida";
+    if(r)return '<fieldset class="fx"><legend>'+n+'</legend><div class="row" style="gap:10px;flex-wrap:wrap"><label class="f" style="flex:0 0 110px">Hora<input class="inp" type="time" name="h-'+tipo+'" value="'+esc(r.hora)+'"></label>'+
+      '<label class="f" style="flex:1;min-width:160px">Obra<select class="sel" name="o-'+tipo+'">'+obs.map(o=>'<option value="'+esc(o.id)+'"'+(o.id===r.obraId?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+(obs.some(o=>o.id===r.obraId)?"":'<option value="'+esc(r.obraId)+'" selected>'+esc(r.obra)+'</option>')+'</select></label></div>'+
+      '<label class="row" style="font-size:14px;margin-top:8px;color:var(--bad)"><input type="checkbox" name="b-'+tipo+'"> Borrar esta '+tipo+'</label>'+(r.editado?'<p class="hint" style="margin:6px 0 0">Ya corregida: '+esc(r.editado)+'</p>':"")+'</fieldset>';
+    return '<fieldset class="fx"><legend>'+n+'</legend><p class="hint" style="margin:0 0 6px">No hay '+tipo+'. Si quieres agregarla a mano, pon la hora; si no, déjala vacía.</p><label class="f" style="max-width:130px">Hora<input class="inp" type="time" name="n-'+tipo+'"></label></fieldset>'};
+  openModal('<h2>Corregir turno</h2><p class="hint">'+esc(t.nombre)+' · '+fmtD(t.fecha)+'</p><form id="turno-form" autocomplete="off" style="display:flex;flex-direction:column;gap:12px">'+parte(t.e,"entrada")+parte(t.s,"salida")+
+    '<label class="f">Motivo de la corrección<input class="inp" name="motivo" placeholder="Olvidó checar la salida"></label></form><p class="err" id="tf-err"></p>'+
+    '<div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="turno-save">Guardar corrección</button></div>');
+}
 function obraModal(o){
   const v=o||{nombre:"",lat:"",lng:"",radio:100,activa:true};
   openModal('<h2>'+(o?"Editar obra":"Nueva obra")+'</h2><form id="obra-form" autocomplete="off">'+
@@ -581,7 +595,7 @@ const A={
       '<div class="cmp"><figure><img class="full" id="fimg" src="'+esc(r.thumb||"")+'" alt="Selfie"><figcaption>Selfie de la checada</figcaption></figure><figure id="fref-w"'+(r.cara&&r.cara!=="sinref"?"":" hidden")+'><img class="full" id="fref" alt="Foto registrada"><figcaption>Foto registrada</figcaption></figure></div>'+
       (r.cara?'<p style="margin:10px 0 0">'+({ok:'<span class="tag ok">La cara coincide</span>',no:'<span class="tag bad">La cara no coincide</span>',sincara:'<span class="tag warn">No se vio la cara</span>',sinref:'<span class="tag out">Sin foto de referencia</span>',norev:'<span class="tag out">Cara sin revisar</span>'})[r.cara]+(r.caraAws!==""&&r.caraAws!=null?' Parecido según Amazon: '+Math.round(r.caraAws)+'%':"")+'</p>':"")+
       '<p style="margin:12px 0 0">'+(r.lat!==""&&r.lat!=null?'<a href="https://maps.google.com/?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">Ver en el mapa dónde checó</a>'+(r.distancia!==""&&r.distancia!=null?' · a '+fmtM(r.distancia)+' de la obra':"")+' · precisión '+Math.round(r.precision)+' m':'Sin ubicación')+'</p><div class="acts"><button class="btn primary" data-act="close">Cerrar</button></div>');
-    try{const d=await api("foto",id);const im=$("#fimg");if(im)im.src=d}catch(e){}
+    try{const d=await api("foto",id);const im=$("#fimg");if(im&&d)im.src=d}catch(e){}
     if(r.cara&&r.cara!=="sinref"){try{const d=await api("fotoRef",r.userId);const im=$("#fref");if(im&&d)im.src=d}catch(e){}}},
   "obra-new":()=>obraModal(null),
   "obra-edit":t=>obraModal(S.obras.find(o=>o.id===t.dataset.id)),
@@ -604,6 +618,20 @@ const A={
   "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
   "user-edit":t=>userModal(S.usuarios.find(x=>x.id===t.dataset.id)),
   crew:t=>crewModal(t.dataset.id),
+  "turno-edit":t=>{const x=(S.rTurnos||[])[+t.dataset.i];if(x){S.turnoEd=x;turnoModal(x)}},
+  "turno-save":async t=>{const x=S.turnoEd;if(!x)return;const f=new FormData($("#turno-form"));const err=$("#tf-err");
+    const p={motivo:String(f.get("motivo")||"").trim(),cambios:[],borrar:[]};let nada=true;
+    for(const [r,tipo] of [[x.e,"entrada"],[x.s,"salida"]]){
+      if(r){if(f.get("b-"+tipo)){p.borrar.push(r.id);nada=false;continue}
+        const h=String(f.get("h-"+tipo)||""),o=String(f.get("o-"+tipo)||"");
+        if(!/^\d{2}:\d{2}$/.test(h)){err.textContent="Pon la hora de la "+tipo+".";return}
+        if(h!==r.hora||o!==r.obraId){p.cambios.push({id:r.id,hora:h,obraId:o});nada=false}}
+      else{const h=String(f.get("n-"+tipo)||"");if(h){const base=x.e||x.s;p.nueva={userId:x.userId,fecha:x.fecha,hora:h,tipo,obraId:base.obraId};nada=false}}}
+    if(nada){err.textContent="No cambiaste nada.";return}
+    if(!p.motivo){err.textContent="Escribe el motivo de la corrección.";return}
+    if(p.borrar.length&&!confirm("¿Borrar "+(p.borrar.length>1?"la entrada y la salida":"esta checada")+" de "+x.nombre+"? Se borra también su foto y no se puede deshacer."))return;
+    t.disabled=true;err.textContent="Guardando";
+    try{await api("corregir",p);closeModal();S.rRows=null;S.diaRows=null;render();toast("Corrección guardada.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "crew-nuevo":t=>personaModal(null,t.dataset.id),
   "persona-edit":t=>personaModal(S.usuarios.find(x=>x.id===t.dataset.id),t.dataset.obra),
   "persona-save":async t=>{const f=new FormData($("#persona-form"));const err=$("#pf-err");const oid=t.dataset.obra;
