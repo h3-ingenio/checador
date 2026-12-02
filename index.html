@@ -222,16 +222,36 @@ function baseHtml(){const o=S.obras[0];const now=new Date();
 }
 let baseWL=null;
 async function baseDespierta(){try{if(navigator.wakeLock&&!baseWL&&document.visibilityState==="visible"){baseWL=await navigator.wakeLock.request("screen");baseWL.addEventListener("release",()=>{baseWL=null})}}catch(e){}}
+/* busca de quién es la cara entre una lista de personas con foto registrada */
+async function identificar(file,lista){let best=null;
+  try{const im=await loadImg(file);const d=await conTiempo(faDesc(await imgDe(scaleTo(im,800,0.72))),25000);
+    if(d)lista.forEach(p=>{if(!Array.isArray(p.refDesc))return;const x=faceapi.euclideanDistance(d.desc,p.refDesc);if(!best||x<best.x)best={p,x}})}catch(e){}
+  return best&&best.x<=CARA_MAX?best.p:null}
+/* checar a alguien del personal sin escoger su nombre: foto, prueba de vida y reconocimiento */
+async function checarCara(){
+  if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");return}
+  if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
+  const lista=personalDe(S.obraSel);
+  const r=await camaraViva(true,"");if(!r)return;
+  if(r.error){openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
+  S.sending="id";S.sendMsg="Reconociendo la cara";render();
+  const p=await identificar(r.file,lista);S.sending=false;S.sendMsg="";render();
+  S.idFoto=r;if(p)idConfirmar(p);else idElegir(lista,"No se reconoció la cara")}
+function idConfirmar(p){const t=tocaSalidaDe(p.ultima);S.idCuenta=6;
+  openModal('<p class="hint" style="margin:0">Es:</p><h2 style="font-size:28px;margin:4px 0">'+esc(p.nombre)+'</h2><p style="font-size:22px;font-weight:800;margin:0 0 6px;color:'+(t?"var(--ink)":"var(--red)")+'">'+(t?"Salida":"Entrada")+'</p>'+
+    '<div class="acts"><button class="btn" data-act="id-no">No es</button><button class="btn primary" data-act="id-si" data-id="'+esc(p.id)+'">Sí, checar <span id="id-cuenta">6</span></button></div>');
+  clearTimeout(idConfirmar.t);const tick=()=>{idConfirmar.t=setTimeout(()=>{const c=$("#id-cuenta");if(!c||!S.idFoto)return;S.idCuenta--;if(S.idCuenta<=0){A["id-si"]({dataset:{id:p.id}});return}c.textContent=S.idCuenta;tick()},1000)};tick()}
+function idElegir(lista,msg){clearTimeout(idConfirmar.t);
+  openModal('<h2>'+esc(msg)+'</h2><p class="hint">Si es alguien del personal, escoge su nombre. La checada se va a marcar para revisarla porque la cara no se reconoció.</p><div class="nombres" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px">'+
+    lista.map(p=>'<button class="btn" data-act="id-si" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>').join("")+'</div><div class="acts"><button class="btn" data-act="id-cancelar">Cancelar</button></div>')}
 async function baseChecar(){
   if(S.sending||!S.obras[0])return;S.obraSel=S.obras[0].id;S.base=null;S.done=null;
   const r=await camaraViva(false,"");if(!r)return;
   if(r.error){openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
   S.sending="base";S.sendMsg="Buscando quién eres";render();
-  let best=null;
-  try{const im=await loadImg(r.file);const d=await conTiempo(faDesc(await imgDe(scaleTo(im,800,0.72))),25000);
-    if(d)S.personal.forEach(p=>{if(!Array.isArray(p.refDesc))return;const x=faceapi.euclideanDistance(d.desc,p.refDesc);if(!best||x<best.x)best={p,x}})}catch(e){}
+  const quien=await identificar(r.file,S.personal);
   S.sending=false;S.sendMsg="";
-  if(best&&best.x<=CARA_MAX){S.base={paso:"confirmar",p:best.p,foto:r,cuenta:6};baseCuenta()}
+  if(quien){S.base={paso:"confirmar",p:quien,foto:r,cuenta:6};baseCuenta()}
   else S.base={paso:"elegir",foto:r,msg:"No te reconocí"};
   render();
 }
@@ -494,9 +514,11 @@ function checarEquipoHtml(h,activas,toca){
   if(!S.obraSel)return h+'<p class="hint" style="margin-top:12px">Elige la obra para ver a su personal.</p></div>'+misHoyHtml();
   const ps=personalDe(S.obraSel);
   if(!ps.length)h+='<p class="empty">Esta obra no tiene personal. '+(isAdmin()?'Agrégalo en Obras, con el botón "Personal y caras".':'Pídele al administrador que lo agregue.')+'</p>';
-  else h+='<p class="hint" style="margin:14px 0 6px">Toca el botón de la persona y tómale la foto de frente. Se compara con su foto registrada.</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;const env=S.sending===p.id;
-    const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
-    return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><button class="btn '+(t?"":"primary")+'" data-act="checar-p" data-id="'+esc(p.id)+'"'+(S.sending?" disabled":"")+'>'+(env?'<span class="spin"></span> '+(S.sendMsg||"Enviando"):t?"Salida":"Entrada")+'</button></li>'}).join("")+'</ul>';
+  else{const env=S.sending&&S.sending!=="yo";const sinFoto=ps.filter(p=>!p.tieneRef).length;
+    h+='<button class="btn primary" data-act="checar-cara" style="width:100%;margin-top:14px;padding:18px;font-size:19px"'+(S.sending?" disabled":"")+'>'+(env?'<span class="spin"></span> '+esc(S.sendMsg||"Enviando"):"Checar a una persona")+'</button>'+
+      '<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la persona y que voltee la cabeza. La app reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
+      const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
+      return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><span class="tag '+(t?"in":"out")+'">'+(t?"Le toca salida":"Le toca entrada")+'</span></li>'}).join("")+'</ul>'}
   h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?"Entraste a las "+esc(S.ultima.hora)+".":"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
   return h+misHoyHtml();
 }
@@ -791,6 +813,10 @@ const A={
       openModal('<h2>Nómina lista</h2><p>'+esc(r.name)+'</p><p class="hint">Quedó en tu Drive, en la carpeta "Checador H3 - reportes". Trae una hoja por obra y el total ya está con fórmula.</p><div class="acts"><a class="btn" href="'+esc(r.xlsx)+'" target="_blank" rel="noopener">Descargar Excel</a><a class="btn primary" href="'+esc(r.url)+'" target="_blank" rel="noopener">Abrir en Sheets</a></div>')}
     catch(e){toast(e.message)}t.disabled=false;t.textContent=old},
   "base-checar":()=>baseChecar(),
+  "checar-cara":()=>checarCara(),
+  "id-si":async t=>{clearTimeout(idConfirmar.t);const r=S.idFoto;S.idFoto=null;closeModal();if(!r)return;S.personaCheck=t.dataset.id;await checar(r.file,r.vivo)},
+  "id-no":()=>idElegir(personalDe(S.obraSel),"¿Quién es?"),
+  "id-cancelar":()=>{clearTimeout(idConfirmar.t);S.idFoto=null;closeModal()},
   "base-yo":t=>baseYo(t.dataset.id),
   "base-noyo":()=>{clearTimeout(baseCuenta.t);if(S.base){S.base.paso="elegir";S.base.msg="¿Quién eres?"}render()},
   "base-cancelar":()=>{clearTimeout(baseCuenta.t);S.base=null;render()},
