@@ -401,6 +401,12 @@ async function subirCola(){
 }
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
+/* errores inesperados de la app: se mandan al servidor para que el admin reciba aviso */
+const APP_VER="2026-12-03b";
+function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos=reportarError.vistos||{};if(reportarError.vistos[k]||Object.keys(reportarError.vistos).length>=8)return;reportarError.vistos[k]=1;
+  rawApi("reportarError",TOKEN||"",{aparato:aparatoId(),donde:String(donde).slice(0,120),mensaje:String(msg).slice(0,500),version:APP_VER}).catch(()=>{})}catch(e){}}
+window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
+window.addEventListener("unhandledrejection",e=>{const r=e&&e.reason;if(!r||r.net||/AUTH|sesión|Failed to fetch|NetworkError|abort/i.test(String(r.message||r)))return;reportarError("promesa",String(r.message||r)+(r.stack?" | "+String(r.stack).split("\n").slice(1,3).join(" "):""))});
 function colaInfo(){const l=S.cola||[];return {n:l.length,errores:l.filter(q=>q.error).length,vieja:l.length?Math.min(...l.map(q=>q.ts)):0}}
 function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base")return;const c=colaInfo();if(!c.n&&!avisarCola.n)return;
   rawApi("colaAviso",TOKEN,Object.assign({aparato:aparatoId()},c)).then(()=>{avisarCola.n=c.n}).catch(()=>{})}
@@ -925,7 +931,20 @@ function mantHtml(){
     (pct!=null?'<p>Espacio de Drive usado: <b>'+GB(m.usado)+' de '+GB(m.limite)+'</b> ('+pct+'%)'+(pct>=80?' <span class="tag warn">Casi lleno</span>':"")+'</p>':"")+
     '<label class="f" style="max-width:420px;margin-top:6px">Borrar las fotos de checadas con más de<select class="sel" id="mant-meses">'+[[0,"Nunca"],[3,"3 meses"],[6,"6 meses"],[12,"12 meses"],[24,"24 meses"]].map(o=>'<option value="'+o[0]+'"'+(m.fotosMeses===o[0]?" selected":"")+'>'+o[1]+'</option>').join("")+'</select></label>'+
     '<p class="hint">Se van a la papelera de Drive (ahí duran 30 días por si te arrepientes). Las fotos pequeñas del reporte, las fotos de cara del personal y la hoja de datos no se borran.'+(m.borradas?' Última limpieza: '+esc(m.borradas)+'.':"")+'</p>'+
-    '<div class="row"><button class="btn" data-act="mant-respaldo">Respaldar ahora</button><span id="mant-msg" class="hint" style="margin:0"></span></div></div>'}
+    '<div class="row"><button class="btn" data-act="mant-respaldo">Respaldar ahora</button><span id="mant-msg" class="hint" style="margin:0"></span></div></div>'+avisosHtml()}
+/* ---------- avisos por correo y errores ---------- */
+function avisosHtml(){const m=S.mant||{};
+  if(S.errs==null&&!S.errsBusy){S.errsBusy=true;api("errores").then(r=>{S.errs=r}).catch(()=>{S.errs=[]}).finally(()=>{S.errsBusy=false;if(S.tab==="ajustes")render()})}
+  const l=S.errs||[];
+  return '<div class="card"><h2>Avisos por correo</h2>'+
+    (m.vigilancia?'':'<p class="warnbox">La revisión automática todavía no está programada. En el editor de Apps Script ejecuta una vez la función probar y acepta los permisos.</p>')+
+    '<p class="hint">Cada hora el servidor revisa que todo funcione y te manda un correo si nadie ha checado a media mañana, si una tablet deja de dar señal, si un celular tiene checadas atoradas o rechazadas, si hay errores en la app o en el servidor, o si el respaldo se atrasó. El mismo aviso no se repite el mismo día.</p>'+
+    '<form id="av-form" autocomplete="off" style="display:flex;flex-direction:column;gap:10px"><label class="row" style="font-size:15px"><input type="checkbox" name="activo"'+(m.avisos!==false?" checked":"")+'> Mandar avisos</label>'+
+    '<label class="f" style="max-width:420px">Correo<input class="inp" name="correo" type="email" value="'+esc(m.correo||"")+'"></label></form>'+
+    '<p class="hint">'+(m.vigUlt?'Última revisión: '+esc(fmtTs(m.vigUlt))+'. ':'')+(m.vigAviso?'Último aviso enviado: '+esc(fmtTs(m.vigAviso))+'.':'Todavía no se ha mandado ningún aviso.')+'</p>'+
+    '<div class="row"><button class="btn primary" data-act="av-guardar">Guardar</button><button class="btn" data-act="av-probar">Mandar correo de prueba</button><span id="av-msg" class="hint" style="margin:0"></span></div>'+
+    '<h3 style="margin:18px 0 6px;font-size:15px">Últimos errores</h3>'+(l.length?'<div class="tw"><table class="dt"><thead><tr><th>Cuándo</th><th>Dónde</th><th>Quién</th><th>Error</th></tr></thead><tbody>'+
+      l.map(x=>'<tr><td style="white-space:nowrap">'+esc(fmtTs(x.ts))+'</td><td>'+esc((x.origen==="app"?"App · ":"Servidor · ")+x.donde)+'</td><td>'+esc(x.quien)+'</td><td style="white-space:normal;font-size:13px">'+esc(x.mensaje)+'</td></tr>').join("")+'</tbody></table></div>':'<p class="hint">No hay errores registrados.</p>')+'</div>'}
 /* ---------- bitácora de cambios ---------- */
 function bitHtml(){const mes=S.bitMes||iso(new Date()).slice(0,7);
   let h='<div class="card"><h2>Bitácora de cambios</h2><p class="hint">Todo lo que se corrige, borra, aprueba o cambia en la app, con quién lo hizo y cuándo.</p><div class="filters" style="margin:0 0 10px"><label class="f">Mes<input class="inp" type="month" id="bit-mes" value="'+mes+'" max="'+iso(new Date()).slice(0,7)+'"></label></div>';
@@ -963,7 +982,7 @@ const A={
   clave:()=>{openModal('<h2>Cambiar contraseña</h2><form id="pw-form"><label class="f">Contraseña actual<input class="inp" type="password" name="a" autocomplete="current-password"></label><label class="f">Contraseña nueva<input class="inp" type="password" name="n" autocomplete="new-password"></label></form><p class="err" id="pw-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clave-save">Guardar</button></div>')},
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
-  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte"){S.rRows=null;S.per=null}if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();if(S.tab==="ajustes"){S.mant=null;S.bit=null}render();window.scrollTo(0,0)},
+  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte"){S.rRows=null;S.per=null}if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();if(S.tab==="ajustes"){S.mant=null;S.bit=null;S.errs=null}render();window.scrollTo(0,0)},
   checar:t=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}
     if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
     const per=t&&t.dataset&&t.dataset.act==="checar-p"?t.dataset.id:"";
@@ -1008,6 +1027,9 @@ const A={
   "ref-elegir":t=>{const i=$("#ref-in");i.dataset.id=t.dataset.id;i.dataset.extra=t.dataset.extra||"";i.value="";i.click()},
   "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
     try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
+  "av-guardar":async t=>{const f=new FormData($("#av-form"));const m=$("#av-msg");t.disabled=true;m.textContent="Guardando";
+    try{S.mant=await api("guardarAvisos",{activo:!!f.get("activo"),correo:String(f.get("correo")||"")});S.bit=null;render();toast("Avisos guardados.")}catch(e){t.disabled=false;m.textContent=e.message}},
+  "av-probar":async t=>{t.disabled=true;const m=$("#av-msg");m.textContent="Mandando";try{await api("probarAviso");m.textContent="Listo, revisa tu correo."}catch(e){m.textContent=e.message}t.disabled=false},
   "mant-respaldo":async t=>{t.disabled=true;const m=$("#mant-msg");m.textContent="Copiando la hoja";try{S.mant=await api("respaldarAhora");S.bit=null;render();toast("Respaldo listo.")}catch(e){t.disabled=false;m.textContent=e.message}},
   "aws-probar":async t=>{t.disabled=true;const m=$("#aws-msg");m.textContent="Probando";try{await api("probarAws");m.innerHTML='<span class="tag ok">Conexión correcta</span>'}catch(e){m.textContent=e.message}t.disabled=false},
   "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
