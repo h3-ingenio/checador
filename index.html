@@ -213,8 +213,9 @@ function baseHtml(){const o=baseObra();const PS=basePersonal();const now=new Dat
   if(!o)return h+'<p class="empty">Esta base fija no tiene obra. El administrador la asigna en Usuarios.</p></div></div>';
   const sinFoto=PS.filter(p=>!p.tieneRef).length;
   if(S.base&&S.base.paso==="elegir"){
-    h+='<p class="ok-big">'+(S.base.msg||"¿Quién eres?")+'</p><p class="hint" style="margin:0">Toca tu nombre. La checada se va a revisar porque la cara no se reconoció.</p><div class="nombres">'+
-      PS.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(p=>'<button class="btn" data-act="base-yo" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>').join("")+'</div><button class="btn" data-act="base-cancelar">Cancelar</button>';
+    const L=S.base.lista||PS;
+    h+='<p class="ok-big">'+(S.base.msg||"¿Quién eres?")+'</p><p class="hint" style="margin:0">'+(S.base.lista?"Te pareces a otra persona del personal. Toca tu nombre.":"Toca tu nombre. La checada se va a revisar porque la cara no se reconoció.")+'</p><div class="nombres"'+(S.base.lista?' style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"':'')+'>'+
+      L.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(p=>'<button class="btn" data-act="base-yo" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>').join("")+'</div><button class="btn" data-act="base-cancelar">Cancelar</button>';
   }else if(S.base&&S.base.paso==="confirmar"){const p=S.base.p;const t=tocaSalidaDe(p.ultima);
     h+='<p class="hint" style="margin:0;font-size:18px">¿Eres tú?</p><p class="quien">'+esc(p.nombre)+'</p><p class="ok-big" style="color:'+(t?"var(--ink)":"var(--red)")+'">'+(t?"Salida":"Entrada")+'</p>'+
       '<div class="row" style="gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" data-act="base-noyo" style="padding:16px 22px;font-size:17px">No soy yo</button><button class="btn primary" data-act="base-yo" data-id="'+esc(p.id)+'" style="padding:16px 28px;font-size:19px">Sí, checar <span id="base-cuenta">'+S.base.cuenta+'</span></button></div>';
@@ -223,7 +224,7 @@ function baseHtml(){const o=baseObra();const PS=basePersonal();const now=new Dat
   }else if(S.done){const r=S.done;
     h+='<div class="ck" style="transform:scale(1.4)">'+ICON.check+'</div><p class="quien">'+esc(r.nombre)+'</p><p class="ok-big">'+(r.tipo==="salida"?"Salida":"Entrada")+' '+esc(r.hora)+'</p>'+
       (r.cara==="no"?'<p class="warnbox">La cara no coincidió. La checada quedó marcada para revisarla.</p>':"")+
-      (r.pendiente?'<p class="hint">Sin internet: se guardó en la tablet y se sube sola.</p>':"")+'<button class="btn primary" data-act="done-ok" style="padding:14px 40px;font-size:18px">Listo</button>';
+      (r.pendiente&&S.offline?'<p class="hint">Sin internet: se guardó en la tablet y se sube sola.</p>':"")+'<button class="btn primary" data-act="done-ok" style="padding:14px 40px;font-size:18px">Listo</button>';
   }else{
     h+='<button class="go" data-act="base-checar"'+(S.sending?" disabled":"")+'>'+(S.sending?'<span class="spin"></span><small>'+esc(S.sendMsg||"Un momento")+'</small>':'Checar<small>Toca aquí y<br>mira la cámara</small>')+'</button>'+
       (S.basePausa&&!S.sending?'<button class="btn" data-act="base-auto" style="padding:14px 22px;font-size:17px">Encender la cámara automática</button>':"")+
@@ -236,10 +237,18 @@ function baseHtml(){const o=baseObra();const PS=basePersonal();const now=new Dat
 let baseWL=null;
 async function baseDespierta(){try{if(navigator.wakeLock&&!baseWL&&document.visibilityState==="visible"){baseWL=await navigator.wakeLock.request("screen");baseWL.addEventListener("release",()=>{baseWL=null})}}catch(e){}}
 /* busca de quién es la cara entre una lista de personas con foto registrada */
-async function identificar(file,lista){let best=null;
+/* Busca a la persona por su cara. Si hay dos personas casi igual de parecidas (gemelos, hermanos),
+   no escoge sola: deja en identificar.parecidos a las dos para que la persona toque su nombre.
+   La cara calculada se guarda para no volver a calcularla al checar. */
+const CARA_PARECIDA=0.08;
+async function identificar(file,lista){const xs=[];identificar.parecidos=null;identificar.ult=null;
   try{const im=await loadImg(file);const d=await conTiempo(faDesc(await imgDe(scaleTo(im,800,0.72))),25000);
-    if(d)lista.forEach(p=>{if(!Array.isArray(p.refDesc))return;const x=faceapi.euclideanDistance(d.desc,p.refDesc);if(!best||x<best.x)best={p,x}})}catch(e){}
-  return best&&best.x<=CARA_MAX?best.p:null}
+    if(d){identificar.ult={file,desc:d.desc};lista.forEach(p=>{if(!Array.isArray(p.refDesc))return;xs.push({p,x:faceapi.euclideanDistance(d.desc,p.refDesc)})})}}catch(e){}
+  xs.sort((a,b)=>a.x-b.x);
+  if(!xs.length||xs[0].x>CARA_MAX)return null;
+  const par=xs.filter(o=>o.x<=CARA_MAX+CARA_PARECIDA&&o.x-xs[0].x<CARA_PARECIDA).map(o=>o.p);
+  if(par.length>1){identificar.parecidos=par;return null}
+  return xs[0].p}
 /* checar a alguien del personal sin escoger su nombre: foto, prueba de vida y reconocimiento */
 async function checarCara(){
   if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");return}
@@ -249,13 +258,13 @@ async function checarCara(){
   if(r.error){openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
   S.sending="id";S.sendMsg="Reconociendo la cara";render();
   const p=await identificar(r.file,lista);S.sending=false;S.sendMsg="";render();
-  S.idFoto=r;if(p)idConfirmar(p);else idElegir(lista,"No se reconoció la cara")}
+  S.idFoto=r;if(p)idConfirmar(p);else if(identificar.parecidos)idElegir(identificar.parecidos,"Se parece a más de una persona",true);else idElegir(lista,"No se reconoció la cara")}
 function idConfirmar(p){const t=tocaSalidaDe(p.ultima);S.idCuenta=6;
   openModal('<p class="hint" style="margin:0">Es:</p><h2 style="font-size:28px;margin:4px 0">'+esc(p.nombre)+'</h2><p style="font-size:22px;font-weight:800;margin:0 0 6px;color:'+(t?"var(--ink)":"var(--red)")+'">'+(t?"Salida":"Entrada")+'</p>'+
     '<div class="acts"><button class="btn" data-act="id-no">No es</button><button class="btn primary" data-act="id-si" data-id="'+esc(p.id)+'">Sí, checar <span id="id-cuenta">6</span></button></div>');
   clearTimeout(idConfirmar.t);const tick=()=>{idConfirmar.t=setTimeout(()=>{const c=$("#id-cuenta");if(!c||!S.idFoto)return;S.idCuenta--;if(S.idCuenta<=0){A["id-si"]({dataset:{id:p.id}});return}c.textContent=S.idCuenta;tick()},1000)};tick()}
-function idElegir(lista,msg){clearTimeout(idConfirmar.t);
-  openModal('<h2>'+esc(msg)+'</h2><p class="hint">Si es alguien del personal, escoge su nombre. La checada se va a marcar para revisarla porque la cara no se reconoció.</p><div class="nombres" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px">'+
+function idElegir(lista,msg,par){clearTimeout(idConfirmar.t);
+  openModal('<h2>'+esc(msg)+'</h2><p class="hint">'+(par?"La cara se parece a estas personas. Toca el nombre correcto.":"Si es alguien del personal, escoge su nombre. La checada se va a marcar para revisarla porque la cara no se reconoció.")+'</p><div class="nombres" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px">'+
     lista.map(p=>'<button class="btn" data-act="id-si" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>').join("")+'</div><div class="acts"><button class="btn" data-act="id-cancelar">Cancelar</button></div>')}
 async function baseChecar(){
   if(S.sending||!baseObra())return;S.obraSel=baseObra().id;S.base=null;S.done=null;
@@ -270,6 +279,8 @@ async function baseProcesa(r){
   if(quien&&rec&&Date.now()-rec<120000){S.base={paso:"ya",p:quien};render();
     setTimeout(()=>{if(S.base&&S.base.paso==="ya"){S.base=null;render()}},4000);return}
   if(quien){S.base={paso:"confirmar",p:quien,foto:r,cuenta:S.basePausa?6:4};baseCuenta()}
+  else if(identificar.parecidos){S.base={paso:"elegir",foto:r,msg:"¿Cuál de ustedes eres?",lista:identificar.parecidos};
+    const b=S.base;setTimeout(()=>{if(S.base===b){S.base=null;render()}},25000)}
   else{S.base={paso:"elegir",foto:r,msg:"No te reconocí"};
     /* si nadie escoge nombre, regresa sola a la cámara */
     const b=S.base;setTimeout(()=>{if(S.base===b){S.base=null;render()}},25000)}
@@ -288,7 +299,7 @@ function baseCuenta(){clearTimeout(baseCuenta.t);baseCuenta.t=setTimeout(()=>{co
   if(b.cuenta<=0){baseYo(b.p.id);return}const c=$("#base-cuenta");if(c)c.textContent=b.cuenta;baseCuenta()},1000)}
 async function baseYo(id){const b=S.base;if(!b||!b.foto)return;clearTimeout(baseCuenta.t);S.base=null;S.personaCheck=id;
   await checar(b.foto.file,b.foto.vivo);
-  if(S.done){S.baseRec=S.baseRec||{};S.baseRec[id]=Date.now();const d=S.done;setTimeout(()=>{if(S.done===d&&esBase()){S.done=null;render()}},S.basePausa?8000:4000)}}
+  if(S.done){S.baseRec=S.baseRec||{};S.baseRec[id]=Date.now();const d=S.done;setTimeout(()=>{if(S.done&&S.done.cid===d.cid&&esBase()){S.done=null;render()}},S.basePausa?8000:4000)}}
 function giro(lm){const p=lm.positions;const c=(a,b)=>{let x=0,y=0;for(let i=a;i<=b;i++){x+=p[i].x;y+=p[i].y}return {x:x/(b-a+1),y:y/(b-a+1)}};
   const e1=c(36,41),e2=c(42,47),mx=(e1.x+e2.x)/2,d=Math.hypot(e2.x-e1.x,e2.y-e1.y)||1;return (p[30].x-mx)/d}
 function detectarViva(v,opts){return faceapi.detectSingleFace(v,opts).withFaceLandmarks(true)}
@@ -475,8 +486,10 @@ async function checar(file,vivo){vivo=vivo||"";
   try{
     const im=await loadImg(file);const full=scaleTo(im,800,0.72);let th=scaleTo(im,160,0.6);
     let cara={estado:"sinref"};
-    if(quien.refDesc){S.sendMsg="Revisando la cara";render();cara=await revisarCaraTel(await imgDe(full),quien.refDesc);S.sendMsg="";render()}
-    const enBase=esBase();await esperarGps(enBase?3000:12000);
+    const ya=identificar.ult&&identificar.ult.file===file?identificar.ult.desc:null;
+    if(quien.refDesc&&ya){const dd=faceapi.euclideanDistance(ya,quien.refDesc);cara={estado:dd<=CARA_MAX?"ok":"no",dist:Math.round(dd*1000)/1000}}
+    else if(quien.refDesc){S.sendMsg="Revisando la cara";render();cara=await revisarCaraTel(await imgDe(full),quien.refDesc);S.sendMsg="";render()}
+    const enBase=esBase();await esperarGps(enBase?800:12000);
     if(!gpsOk()&&!enBase)throw new Error(S.pos&&S.pos.precision>PREC_MAX?"Tu ubicación no es precisa ("+fmtM(S.pos.precision)+"). Activa la ubicación exacta del celular y vuelve a intentar.":"No se pudo leer tu ubicación. Activa la ubicación del celular y dale permiso a esta página.");
     const p=gpsOk()?S.pos:{lat:"",lng:"",precision:""};const now=new Date();
     const tipo=tocaSalidaDe(quien.ultima)?"salida":"entrada";
@@ -489,9 +502,9 @@ async function checar(file,vivo){vivo=vivo||"";
     await colaPut(q);S.cola.push(q);
     try{localStorage.setItem(OK,obra.id)}catch(e){}
     if(per)per.ultima=local;else S.ultima=local;S.mias=S.mias.concat([local]);
-    await subirCola();
-    const sub=S.mias.find(r=>r.cid===cid)||local;
-    S.done=sub;S.sending=false;S.diaRows=null;S.misRows=null;render();
+    /* la checada ya quedó guardada en el aparato: se avisa de inmediato y la foto sube por detrás */
+    S.done=local;S.sending=false;S.diaRows=null;S.misRows=null;render();
+    subirCola();
   }catch(e){S.sending=false;render();openModal('<h2>No se registró la checada</h2><p>'+esc(e.message)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>')}
 }
 
@@ -525,14 +538,14 @@ function loginHtml(){
 function checarHtml(){
   const now=new Date();const toca=tocaSalida();
   if(S.done){const r=S.done;const sinGps=r.lat===""||r.lat==null;const otro=r.userId!==S.me.id;
-    return '<div class="card done"><div class="ck">'+ICON.check+'</div><h2>'+(r.tipo==="salida"?"Salida":"Entrada")+(r.pendiente?' guardada':' registrada')+'</h2>'+(otro?'<p style="margin:0 0 4px;font-size:19px"><b>'+esc(r.nombre)+'</b></p>':"")+'<p style="margin:0;font-size:17px"><b>'+esc(r.hora)+'</b> en '+esc(r.obra)+'</p>'+
+    return '<div class="card done"><div class="ck">'+ICON.check+'</div><h2>'+(r.tipo==="salida"?"Salida":"Entrada")+(r.pendiente&&S.offline?' guardada':' registrada')+'</h2>'+(otro?'<p style="margin:0 0 4px;font-size:19px"><b>'+esc(r.nombre)+'</b></p>':"")+'<p style="margin:0;font-size:17px"><b>'+esc(r.hora)+'</b> en '+esc(r.obra)+'</p>'+
       (r.fuera===true?'<div class="warnbox">Se checó a '+fmtM(r.distancia)+' de la obra. La checada quedó registrada y marcada como fuera del radio.</div>':"")+
       (sinGps?'<div class="warnbox">No se pudo leer la ubicación. La checada quedó registrada y marcada sin ubicación.</div>':"")+
       (r.cara==="no"?'<div class="warnbox">'+(otro?"La cara no coincidió con la foto registrada de "+esc(r.nombre)+".":"Tu cara no coincidió con tu foto registrada.")+' La checada quedó registrada y marcada para revisarla.</div>':"")+
       (r.cara==="sincara"?'<div class="warnbox">No se vio bien la cara en la foto. La checada quedó registrada y marcada. La próxima vez que la foto sea de frente y con buena luz.</div>':"")+
       
       (otro&&r.cara==="sinref"?'<div class="warnbox">'+esc(r.nombre)+' no tiene foto de cara registrada, así que no se pudo comparar. Cárgala en Obras, en "Personal y caras".</div>':"")+
-      (r.pendiente?'<div class="warnbox">No hay internet. La checada quedó guardada en este celular con la hora y la ubicación de ahora, y se va a subir sola cuando vuelva la conexión. No borres los datos del navegador ni cierres sesión mientras tanto.</div>':"")+
+      (r.pendiente&&S.offline?'<div class="warnbox">No hay internet. La checada quedó guardada en este celular con la hora y la ubicación de ahora, y se va a subir sola cuando vuelva la conexión. No borres los datos del navegador ni cierres sesión mientras tanto.</div>':"")+
       '<div style="margin-top:16px"><button class="btn primary" data-act="done-ok" style="width:100%;padding:13px">Listo</button></div></div>'+misHoyHtml()}
   const activas=S.obras.filter(o=>o.activa);
   let h='<div class="card"><div class="clock"><div class="t" id="clk">'+pad(now.getHours())+":"+pad(now.getMinutes())+'</div><div class="d">'+fmtLargo(now)+'</div></div>'+
@@ -605,7 +618,7 @@ function sinSalHtml(){
 function turnos(rows){
   const by={};rows.filter(r=>!String(r.revision||"").startsWith("no")).slice().sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).forEach(r=>(by[r.userId]=by[r.userId]||[]).push(r));
   const out=[];
-  Object.keys(by).forEach(u=>{let open=null;by[u].forEach(r=>{if(r.tipo==="entrada"){if(open)out.push(t(open,null));open=r}else{if(open){out.push(t(open,r));open=null}else out.push({fecha:r.fecha,userId:r.userId,nombre:r.nombre,obraId:r.obraId,obra:r.obra,e:null,s:r,horas:null})}});if(open)out.push(t(open,null))});
+  Object.keys(by).forEach(u=>{let open=null;by[u].forEach(r=>{if(r.tipo==="entrada"){if(open)out.push(t(open,null));open=r}else{if(open&&new Date(r.ts)-new Date(open.ts)>20*3600e3){out.push(t(open,null));open=null}if(open){out.push(t(open,r));open=null}else out.push({fecha:r.fecha,userId:r.userId,nombre:r.nombre,obraId:r.obraId,obra:r.obra,e:null,s:r,horas:null})}});if(open)out.push(t(open,null))});
   function t(e,s){return {fecha:e.fecha,userId:e.userId,nombre:e.nombre,obraId:e.obraId,obra:e.obra,e,s,horas:s?(new Date(s.ts)-new Date(e.ts))/3600e3:null}}
   return out.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.nombre).localeCompare(String(b.nombre)));
 }
@@ -710,7 +723,7 @@ function turnoModal(t){
     '<label class="f">Motivo de la corrección<input class="inp" name="motivo" placeholder="Olvidó checar la salida"></label></form><p class="err" id="tf-err"></p>'+
     '<div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="turno-save">Guardar corrección</button></div>');
 }
-/* ---------- nómina: lunes a sábado, X con entrada y salida, 0.5 si falta una ---------- */
+/* ---------- nómina: lunes a sábado; O con entrada y salida, X si faltó o no checó salida, 0.5 si falta la entrada ---------- */
 const DIAS_N=["LUNES","MARTES","MIERCOLES","JUEVES","VIERNES","SABADO"];
 const MES_M=MESES.map(m=>m.toUpperCase());
 function semanaTxt(lun){const a=parse(lun),b=parse(addDays(lun,5));
@@ -721,7 +734,7 @@ function nominaCalc(){
   const ts=turnos(S.nRows||[]);const by={};
   ts.forEach(t=>{const r=t.e||t.s;const k=r.obraId+"|"+t.userId;const a=by[k]||(by[k]={obraId:r.obraId,obra:r.obra,userId:t.userId,nombre:t.nombre,d:{},falta:{},dom:false});
     if(t.fecha===dom){a.dom=true;return}const i=dias.indexOf(t.fecha);if(i<0)return;
-    if(t.e&&t.s)a.d[i]="O";else{if(a.d[i]!=="O")a.d[i]=0.5;a.falta[i]=t.e?"salida":"entrada"}});
+    if(t.e&&t.s)a.d[i]="O";else{if(a.d[i]!=="O")a.d[i]=t.e?(a.d[i]===0.5?0.5:"X"):0.5;a.falta[i]=t.e?"salida":"entrada"}});
   const obras=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
   const usu=Object.fromEntries(S.usuarios.map(u=>[u.id,u]));
   const out=[];
@@ -732,7 +745,7 @@ function nominaCalc(){
     Object.values(by).filter(a=>a.obraId===o.id).forEach(a=>gente.set(a.userId,a));
     if(!gente.size)return;
     const filas=[...gente.values()].sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(a=>{const u=usu[a.userId]||{};
-      const hoy=iso(new Date());const d=[0,1,2,3,4,5].map(i=>a.d[i]||(dias[i]<hoy?"X":""));const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
+      const hoy=iso(new Date());const d=[0,1,2,3,4,5].map(i=>a.d[i]==="X"&&dias[i]>=hoy?"":a.d[i]||(dias[i]<hoy?"X":""));const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
       const pu=u.pu===""||u.pu==null?"":Number(u.pu);
       const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O");
       const sinS=fs.filter(i=>a.falta[i]==="salida").map(i=>DIAS[(+i+1)%7]),sinE=fs.filter(i=>a.falta[i]==="entrada").map(i=>DIAS[(+i+1)%7]);
@@ -753,7 +766,7 @@ function nominaHtml(){
   if(S.nRows===null){cargarNom();return h+'<div class="card empty">Cargando</div>'}
   if(S.nErr)return h+'<div class="card empty">'+esc(S.nErr)+'</div>';
   const obras=nominaFiltrada();
-  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó y 0.5 es que le faltó la salida o la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
+  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó o que no checó su salida, y 0.5 es que le faltó la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
   if(!obras.length)return h+'<div class="card empty">'+(S.nObra?"Esta obra no tiene personal ni checadas en esta semana.":"No hay personal ni checadas en esta semana.")+'</div>';
   obras.forEach(o=>{const sub=o.filas.reduce((a,f)=>a+(f.total||0),0);const sinPu=o.filas.filter(f=>f.pu==="").length;
     h+='<div class="card"><h2>Obra: '+esc(o.nombre)+'</h2><div class="tw"><table class="dt nom"><thead><tr><th>No.</th><th>Nombre</th><th>Categoría</th><th>Proveedor</th><th class="r">P. U</th>'+DIAS_N.map(d=>'<th class="d">'+d.slice(0,3)+'</th>').join("")+'<th class="r">Total</th><th>Observaciones</th></tr></thead><tbody>'+
@@ -894,7 +907,7 @@ const A={
   "id-no":()=>idElegir(personalDe(S.obraSel),"¿Quién es?"),
   "id-cancelar":()=>{clearTimeout(idConfirmar.t);S.idFoto=null;closeModal()},
   "base-yo":t=>baseYo(t.dataset.id),
-  "base-noyo":()=>{clearTimeout(baseCuenta.t);if(S.base){S.base.paso="elegir";S.base.msg="¿Quién eres?"}render()},
+  "base-noyo":()=>{clearTimeout(baseCuenta.t);if(S.base){S.base.paso="elegir";S.base.msg="¿Quién eres?";S.base.lista=null}render()},
   "base-cancelar":()=>{clearTimeout(baseCuenta.t);S.base=null;render()},
   "base-salir":()=>openModal('<h2>Salir de la base fija</h2><p class="hint">Escribe la contraseña de '+esc(S.me.usuario)+' para '+(esFijo()?"quitar el modo fijo de este aparato":"cerrarla")+'. Necesita internet.</p><form id="bs-form" onsubmit="return false"><label class="f">Contraseña<input class="inp" type="password" name="c" autocomplete="off"></label></form><p class="err" id="bs-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="base-salir-ok">Salir</button></div>'),
   "base-salir-ok":async t=>{const c=String(new FormData($("#bs-form")).get("c")||"");const err=$("#bs-err");if(!c){err.textContent="Escribe la contraseña.";return}
