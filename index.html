@@ -108,7 +108,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
-.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.nom td.d.f{color:var(--bad)}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.viva{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column}.viva video{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}.viva video.esp{transform:scaleX(-1)}
+.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.nom td.d.f{color:var(--bad)}.nom td.d.k{color:#2f5d9e}.nom td.d[data-act]{cursor:pointer}.nom td.d[data-act]:hover{background:#f4f1f2}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.viva{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column}.viva video{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}.viva video.esp{transform:scaleX(-1)}
 .viva .ovalo{position:absolute;left:50%;top:42%;width:62vmin;height:80vmin;transform:translate(-50%,-50%);border:4px solid rgba(255,255,255,.75);border-radius:50%;pointer-events:none;transition:border-color .2s}.viva .ovalo.ok{border-color:#3ddc84}
 .viva .pie{background:#111;color:#fff;padding:16px 18px calc(16px + env(safe-area-inset-bottom));text-align:center}.viva .ins{font-size:21px;font-weight:700;margin:0 0 6px}.viva .sub{font-size:14px;opacity:.75;margin:0 0 12px;min-height:18px}
 .viva .pasos{display:flex;gap:8px;justify-content:center;margin:0 0 14px}.viva .pasos i{width:34px;height:6px;border-radius:3px;background:#444}.viva .pasos i.ok{background:#3ddc84}
@@ -384,7 +384,7 @@ async function subirCola(){
     const lista=S.cola.slice().sort((a,b)=>a.ts-b.ts);
     for(const q of lista){
       if(q.error)continue;
-      const pl=Object.assign({},q.payload,{offline:Date.now()-q.ts>120000});
+      const pl=Object.assign({},q.payload,{offline:Date.now()-q.ts>120000,reloj:Date.now()});
       try{const r=await api("checar",pl);
         await colaDel(q.cid);S.cola=S.cola.filter(x=>x.cid!==q.cid);
         S.mias=S.mias.map(x=>x.cid===q.cid?r:x);if(S.ultima&&S.ultima.cid===q.cid)S.ultima=r;S.personal.forEach(pp=>{if(pp.ultima&&pp.ultima.cid===q.cid)pp.ultima=r});if(S.done&&S.done.cid===q.cid)S.done=r;
@@ -396,8 +396,15 @@ async function subirCola(){
       }
     }
   }finally{subirCola.busy=false}
+  avisarCola();
   if(S.screen==="app")render();
 }
+/* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
+function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
+function colaInfo(){const l=S.cola||[];return {n:l.length,errores:l.filter(q=>q.error).length,vieja:l.length?Math.min(...l.map(q=>q.ts)):0}}
+function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base")return;const c=colaInfo();if(!c.n&&!avisarCola.n)return;
+  rawApi("colaAviso",TOKEN,Object.assign({aparato:aparatoId()},c)).then(()=>{avisarCola.n=c.n}).catch(()=>{})}
+setInterval(avisarCola,10*60000);
 function netbarHtml(){
   const pend=S.cola.filter(q=>!q.error).length,mal=S.cola.filter(q=>q.error);
   let h="";
@@ -589,9 +596,9 @@ function misHoyHtml(){
 /* ---------- tablets fijas: avisan cada 5 minutos que siguen funcionando ---------- */
 async function basePing(){if(!esBase()||!baseObra()||!TOKEN)return;
   let bat="",carga=false;try{if(navigator.getBattery){const b=await navigator.getBattery();bat=Math.round(b.level*100);carga=!!b.charging}}catch(e){}
-  try{await rawApi("ping",TOKEN,{obraId:baseObra().id,bateria:bat,carga,cola:S.cola.length})}catch(e){}}
+  const c=colaInfo();try{await rawApi("ping",TOKEN,{obraId:baseObra().id,bateria:bat,carga,cola:c.n,vieja:c.vieja,errores:c.errores})}catch(e){}}
 setInterval(basePing,5*60000);
-async function cargarApar(){if(cargarApar.busy||!veTodo())return;cargarApar.busy=true;try{S.apar=await api("aparatos")}catch(e){}cargarApar.busy=false;if(S.screen==="app"&&!esBase())render()}
+async function cargarApar(){if(cargarApar.busy||!veTodo())return;cargarApar.busy=true;try{S.apar=await api("aparatos")}catch(e){}try{S.colas=await api("colas")}catch(e){}cargarApar.busy=false;if(S.screen==="app"&&!esBase())render()}
 setInterval(()=>{if(S.screen==="app"&&veTodo()&&!esBase())cargarApar()},5*60000);
 /* una tablet "calla" si lleva más de una hora sin señal en horario de obra (lunes a sábado de 7 a 19). Si lleva más de 3 días, se toma como guardada y ya no avisa. */
 function aparCalla(a){const t=new Date(a.ts),now=new Date(),min=(now-t)/60000;if(min<60||min>3*1440)return false;const h=now.getHours();return now.getDay()!==0&&h>=7&&h<19}
@@ -599,7 +606,10 @@ function haceTxt(ts){const m=Math.round((Date.now()-new Date(ts))/60000);if(m<1)
 function aparAviso(){const c=(S.apar||[]).filter(aparCalla);if(!c.length)return "";
   return '<div class="warnbox" style="margin:10px 0">'+c.map(a=>'La tablet de <b>'+esc(a.obra)+'</b> no da señal desde '+esc(haceTxt(a.ts))+'. Revisa que tenga luz, internet y la app abierta.').join("<br>")+'</div>'}
 function aparHtml(){const l=S.apar||[];if(!l.length)return "";
-  return '<div class="card"><h2>Tablets en obra</h2><ul class="list">'+l.map(a=>{const mal=aparCalla(a);return '<li><div class="grow"><b>'+esc(a.obra)+'</b><div class="sub">Última señal '+esc(haceTxt(a.ts))+(a.bateria!==""&&a.bateria!=null?' · batería '+a.bateria+'%'+(a.carga?" cargando":""):"")+(a.cola?' · '+a.cola+' checadas por subir':"")+'</div></div><span class="tag '+(mal?"bad":"in")+'">'+(mal?"Sin señal":"Funcionando")+'</span></li>'}).join("")+'</ul></div>'}
+  return '<div class="card"><h2>Tablets en obra</h2><ul class="list">'+l.map(a=>{const mal=aparCalla(a);return '<li><div class="grow"><b>'+esc(a.obra)+'</b><div class="sub">Última señal '+esc(haceTxt(a.ts))+(a.bateria!==""&&a.bateria!=null?' · batería '+a.bateria+'%'+(a.carga?" cargando":""):"")+(a.cola?' · '+a.cola+' checadas por subir'+(a.vieja?', la más vieja '+esc(haceTxt(a.vieja)):""):"")+(a.errores?' · <span style="color:var(--bad)">'+a.errores+' rechazadas por el servidor</span>':"")+'</div></div><span class="tag '+(mal?"bad":a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3?"warn":"in")+'">'+(mal?"Sin señal":a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3?"Checadas atoradas":"Funcionando")+'</span></li>'}).join("")+'</ul></div>'+colasHtml()}
+function colasHtml(){const l=S.colas||[];if(!l.length)return "";
+  return '<div class="card"><h2>Celulares con checadas sin subir</h2><p class="hint">Estos aparatos guardaron checadas que todavía no llegan. Normalmente se suben solas cuando hay internet. Si alguna fue rechazada, la persona tiene que abrir la app para ver el motivo.</p><ul class="list">'+
+    l.map(c=>'<li><div class="grow"><b>'+esc(c.quien)+'</b><div class="sub">'+c.n+(c.n===1?" checada":" checadas")+(c.vieja?', la más vieja '+esc(haceTxt(c.vieja)):"")+' · avisó '+esc(haceTxt(c.ts))+'</div></div>'+(c.errores?'<span class="tag bad">'+c.errores+' rechazada'+(c.errores===1?"":"s")+'</span>':'<span class="tag warn">Por subir</span>')+'</li>').join("")+'</ul></div>'}
 
 /* ---------- checadas por revisar ---------- */
 async function cargarPend(){if(cargarPend.busy||!veTodo())return;cargarPend.busy=true;try{S.pend=await api("porRevisar");S.pendErr=""}catch(e){if(S.pend==null)S.pend=[];S.pendErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarPend.busy=false;if(S.screen==="app"&&!esBase())render()}
@@ -607,22 +617,22 @@ const PEND_TXT={no:"La cara no coincidió",sincara:"No se vio la cara",sinref:"L
 function revisarHtml(){
   if(S.pend==null){cargarPend();return '<div class="card empty">Cargando</div>'}
   if(S.pendErr)return '<div class="card empty">'+esc(S.pendErr)+'<div style="margin-top:10px"><button class="btn" data-act="tab" data-v="revisar">Reintentar</button></div></div>';
-  if(!S.pend.length)return '<div class="card empty">No hay checadas por revisar. Aquí aparecen las de los últimos 14 días en las que la app no pudo confirmar la cara.</div>'+rechHtml();
+  if(!S.pend.length)return '<div class="card empty">No hay checadas por revisar. Aquí aparecen las de los últimos 14 días en las que la app no pudo confirmar la cara, las que se hicieron claramente fuera de la obra y las que se subieron desde un celular con la hora mal.</div>'+rechHtml();
   S.refCache=S.refCache||{};S.fotoCache=S.fotoCache||{};
-  const h='<div class="card"><h2>Checadas por revisar</h2><p class="hint">La app no pudo confirmar que la cara fuera de la persona. Compara las dos fotos. Si no es ella, toca "No es" y esa checada ya no cuenta en el reporte ni en la nómina.</p></div>'+
+  const h='<div class="card"><h2>Checadas por revisar</h2><p class="hint">Cada tarjeta dice por qué está aquí. Si es por la cara, compara las dos fotos y toca "No es" si no es la persona. Si es por la ubicación o por la hora, decide si cuenta. Lo que rechaces ya no cuenta en el reporte ni en la nómina.</p></div>'+
     S.pend.map(r=>'<div class="card" id="pv-'+esc(r.id)+'"><div class="row" style="flex-wrap:wrap;gap:6px"><b style="font-size:17px;flex:1">'+esc(r.nombre)+'</b><span class="tag '+(r.tipo==="salida"?"out":"in")+'">'+(r.tipo==="salida"?"Salida":"Entrada")+'</span></div>'+
       '<div class="sub" style="color:var(--muted);font-size:13px">'+fmtD(r.fecha)+' · '+esc(r.hora)+' · '+esc(r.obra)+(r.checo?' · foto tomada por '+esc(r.checo):"")+(r.base?' · aparato fijo':"")+'</div>'+
-      '<p class="warnbox" style="margin:8px 0 0">'+esc(PEND_TXT[r.cara]||"Cara sin confirmar")+(r.caraAws!==""&&r.caraAws!=null?" (Amazon "+Math.round(r.caraAws)+"%)":"")+'</p>'+
+      '<p class="warnbox" style="margin:8px 0 0">'+(r.motivos&&r.motivos.length?r.motivos.map(esc).join("<br>"):esc(PEND_TXT[r.cara]||"Cara sin confirmar"))+(r.porCara!==false&&r.caraAws!==""&&r.caraAws!=null?" (Amazon "+Math.round(r.caraAws)+"%)":"")+(r.lat!==""&&r.lat!=null&&r.fuera===true?' <a href="https://maps.google.com/?q='+esc(r.lat)+','+esc(r.lng)+'" target="_blank" rel="noopener">Ver en el mapa</a>':"")+'</p>'+
       '<div class="rv"><figure><span id="pr-'+esc(r.id)+'">'+(S.refCache[r.userId]?'<img src="'+esc(S.refCache[r.userId])+'" alt="">':'<span class="ph"></span>')+'</span><figcaption>Foto registrada</figcaption></figure>'+
       '<figure><span id="pf-'+esc(r.id)+'">'+(S.fotoCache[r.id]||r.thumb?'<img src="'+esc(S.fotoCache[r.id]||r.thumb)+'" alt="" data-act="foto" data-id="'+esc(r.id)+'">':'<span class="ph"></span>')+'</span><figcaption>Foto de la checada</figcaption></figure></div>'+
-      '<div class="row" style="gap:10px"><button class="btn" data-act="rev" data-id="'+esc(r.id)+'" data-v="no" style="flex:1">No es</button><button class="btn primary" data-act="rev" data-id="'+esc(r.id)+'" data-v="ok" style="flex:1">Sí es</button></div></div>').join("")+rechHtml();
+      '<div class="row" style="gap:10px"><button class="btn" data-act="rev" data-id="'+esc(r.id)+'" data-v="no" style="flex:1">'+(r.porCara===false?"No cuenta":"No es")+'</button><button class="btn primary" data-act="rev" data-id="'+esc(r.id)+'" data-v="ok" style="flex:1">'+(r.porCara===false?"Sí cuenta":"Sí es")+'</button></div></div>').join("")+rechHtml();
   setTimeout(pendFotos,0);
   return h;
 }
 function rechHtml(){
   if(S.rech==null){cargarRech();return ""}
   if(!S.rech.length)return "";
-  return '<div class="card"><h2>Rechazadas</h2><p class="hint">Checadas marcadas como "No es" en los últimos 14 días. No cuentan en la nómina. Si fue un error, toca Deshacer.</p><ul class="list">'+
+  return '<div class="card"><h2>Rechazadas</h2><p class="hint">Checadas marcadas como "No es" o "No cuenta" en los últimos 14 días. No cuentan en la nómina. Si fue un error, toca Deshacer.</p><ul class="list">'+
     S.rech.map(r=>'<li><div class="grow"><b>'+esc(r.nombre)+'</b><div class="sub">'+fmtD(r.fecha)+' · '+esc(r.hora)+' · '+(r.tipo==="salida"?"salida":"entrada")+' · '+esc(r.obra)+'</div></div><button class="btn sm" data-act="rev-undo" data-id="'+esc(r.id)+'">Deshacer</button></li>').join("")+'</ul></div>'}
 async function cargarRech(){if(cargarRech.busy)return;cargarRech.busy=true;try{S.rech=await api("rechazadas")}catch(e){S.rech=[]}cargarRech.busy=false;if(S.screen==="app"&&S.tab==="revisar")render()}
 async function pendFotos(){if(pendFotos.busy)return;pendFotos.busy=true;
@@ -686,15 +696,16 @@ function hoyHtml(){
   const caraNo=rows.filter(r=>r.cara==="no"||r.cara==="sincara").length;
   const fuera=rows.filter(r=>r.fuera===true).length,sinGps=rows.filter(r=>r.lat===""||r.lat==null).length;
   h+='<div class="tiles"><div class="tile"><div class="v">'+personas+'</div><div class="l">personas checaron</div></div><div class="tile"><div class="v">'+enObra+'</div><div class="l">'+(dia===iso(new Date())?"siguen en obra":"sin checar salida")+'</div></div><div class="tile"><div class="v"'+(fuera?' style="color:var(--warn)"':"")+'>'+fuera+'</div><div class="l">checadas fuera del radio</div></div><div class="tile"><div class="v"'+(sinGps?' style="color:var(--warn)"':"")+'>'+sinGps+'</div><div class="l">checadas sin ubicación</div></div><div class="tile"><div class="v"'+(caraNo?' style="color:var(--bad)"':"")+'>'+caraNo+'</div><div class="l">caras que no coinciden o no se vieron</div></div></div>';
-  if(!ts.length)return h+'<div class="card empty">Nadie ha checado este día.</div>'+sinSalHtml()+aparHtml();
+  if(!ts.length)return h+'<div class="card empty">Nadie ha checado este día.</div>'+sinSalHtml()+aparHtml()+(S.apar&&S.apar.length?"":colasHtml());
   h+='<div class="card"><div class="tw solo-d"><table class="dt"><thead><tr><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th><th>Avisos</th></tr></thead><tbody>'+
     ts.map(t=>{const x=turnoInfo(t,dia);return '<tr><td><b>'+esc(t.nombre)+'</b></td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+x.horas+'</td><td>'+x.av+'</td></tr>'}).join("")+
     '</tbody></table></div><ul class="list solo-m">'+ts.map(t=>{const x=turnoInfo(t,dia);return '<li style="flex-wrap:wrap"><div class="grow"><b>'+esc(t.nombre)+'</b><div class="sub">'+esc(t.obra)+'</div></div><b>'+x.horas+'</b><div class="row" style="width:100%;gap:14px">'+shot(t.e)+shot(t.s)+'</div><div class="row" style="width:100%;gap:6px">'+x.av+'</div></li>'}).join("")+'</ul>'+
     '<p class="hint" style="margin:10px 0 0">Toca una selfie para verla en grande y ver en el mapa dónde checó.</p></div>';
-  return h+sinSalHtml()+aparHtml();
+  return h+sinSalHtml()+aparHtml()+(S.apar&&S.apar.length?"":colasHtml());
 }
 function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;const w=k?"salida":"entrada";if(r.fuera===true)av.push('<span class="tag warn" title="Distancia a la obra">'+w+' a '+fmtM(r.distancia)+'</span>');if(r.lat===""||r.lat==null)av.push('<span class="tag warn">'+w+' sin ubicación</span>')});
       [t.e,t.s].forEach((r,k)=>{const c=caraTag(r,k?"salida":"entrada");if(c)av.push(c)});
+      [t.e,t.s].forEach((r,k)=>{if(r&&r.reloj!==""&&r.reloj!=null)av.push('<span class="tag bad" title="Al subirla, el reloj del celular estaba '+Math.abs(r.reloj)+' min '+(r.reloj>0?"adelantado":"atrasado")+'">'+(k?"salida":"entrada")+' con hora dudosa</span>')});
       [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
       const rt=retTag(t.e);if(rt)av.push(rt);
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
@@ -767,6 +778,8 @@ function refPintar(uid){const u=S.usuarios.find(x=>x.id===uid);if(!u)return;cons
 function personaModal(p,oid){
   openModal('<h2>'+(p?"Editar persona":"Agregar persona")+'</h2><form id="persona-form" autocomplete="off">'+
     '<label class="f">Nombre completo<input class="inp" name="nombre" value="'+esc(p?p.nombre:"")+'" placeholder="Juan Pérez López"></label>'+
+    '<div class="row" style="gap:10px;align-items:flex-end"><label class="f" style="flex:1">Fecha de alta<input class="inp" type="date" name="alta" value="'+esc(p?p.alta||"":iso(new Date()))+'"></label><label class="f" style="flex:1">Fecha de baja<input class="inp" type="date" name="baja" value="'+esc(p?p.baja||"":"")+'"></label></div>'+
+    '<p class="hint" style="margin:0">En la nómina no se le ponen faltas antes de su alta ni después de su baja. Después de la baja la app ya no lo reconoce para checar.</p>'+
     (p?'<label class="row" style="font-size:14px"><input type="checkbox" name="activo" checked> Activo (si lo desmarcas, ya no aparece para checar)</label>':'<p class="hint" style="margin:0">No necesita usuario ni contraseña. Después de guardarlo, súbele su foto de cara.</p>')+
     '</form><p class="err" id="pf-err"></p><div class="acts"><button class="btn" data-act="crew" data-id="'+esc(oid)+'">Volver</button><button class="btn primary" data-act="persona-save" data-id="'+esc(p?p.id:"")+'" data-obra="'+esc(oid)+'">Guardar</button></div>');
 }
@@ -788,6 +801,11 @@ const DIAS_N=["LUNES","MARTES","MIERCOLES","JUEVES","VIERNES","SABADO"];
 const MES_M=MESES.map(m=>m.toUpperCase());
 function semanaTxt(lun){const a=parse(lun),b=parse(addDays(lun,5));
   return "SEMANA DEL "+a.getDate()+(a.getMonth()!==b.getMonth()?" DE "+MES_M[a.getMonth()]+(a.getFullYear()!==b.getFullYear()?" DE "+a.getFullYear():""):"")+" AL "+b.getDate()+" DE "+MES_M[b.getMonth()]+" DE "+b.getFullYear()}
+/* días festivos oficiales (Ley Federal del Trabajo, art. 74). Los demás, como el 3 de mayo, se marcan a mano. */
+function lunesN(y,m,n){const d=new Date(y,m-1,1);d.setDate(1+(8-d.getDay())%7+(n-1)*7);return iso(d)}
+function festivosOf(y){const f={};f[y+"-01-01"]="Año Nuevo";f[lunesN(y,2,1)]="Día de la Constitución";f[lunesN(y,3,3)]="Natalicio de Benito Juárez";f[y+"-05-01"]="Día del Trabajo";f[y+"-09-16"]="Día de la Independencia";f[lunesN(y,11,3)]="Día de la Revolución";f[y+"-12-25"]="Navidad";if((y-2024)%6===0)f[y+"-10-01"]="Cambio de Poder Ejecutivo";return f}
+function festivoDe(f){const o=festivosOf(+f.slice(0,4))[f];if(o)return {tipo:"F",nota:o,oficial:true};const m=(S.nMarcas||[]).find(x=>x.userId==="*"&&x.fecha===f);return m?{tipo:"F",nota:m.nota||"Día festivo",id:m.id}:null}
+const MARCA_TXT={P:"Permiso",I:"Incapacidad",V:"Vacaciones",F:"Día festivo"};
 const money=n=>"$"+(Math.round(n*100)/100).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});
 function nominaCalc(){
   const lun=S.nDesde,dias=[0,1,2,3,4,5].map(k=>addDays(lun,k)),dom=addDays(lun,6);
@@ -802,43 +820,64 @@ function nominaCalc(){
   const ids=new Set(obras.map(o=>o.id));Object.values(by).forEach(a=>{if(!ids.has(a.obraId)){ids.add(a.obraId);obras.push({id:a.obraId,nombre:a.obra,activa:false})}});
   obras.forEach(o=>{
     const gente=new Map();
-    S.usuarios.filter(u=>u.rol==="personal"&&u.activo&&(u.obras||[]).includes(o.id)).forEach(u=>gente.set(u.id,{userId:u.id,nombre:u.nombre,d:{},falta:{},dom:false}));
+    S.usuarios.filter(u=>u.rol==="personal"&&u.activo&&(u.obras||[]).includes(o.id)&&!(u.baja&&u.baja<lun)&&!(u.alta&&u.alta>dias[5])).forEach(u=>gente.set(u.id,{userId:u.id,nombre:u.nombre,d:{},falta:{},dom:false}));
     Object.values(by).filter(a=>a.obraId===o.id).forEach(a=>gente.set(a.userId,a));
     if(!gente.size)return;
     const filas=[...gente.values()].sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(a=>{const u=usu[a.userId]||{};
-      const hoy=iso(new Date());const d=[0,1,2,3,4,5].map(i=>a.d[i]==="X"&&dias[i]>=hoy?"":a.d[i]||(dias[i]<hoy?"X":""));const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
+      const hoy=iso(new Date());const mk=(S.nMarcas||[]).filter(m=>m.userId===a.userId);const marcados=[];
+      const d=[0,1,2,3,4,5].map(i=>{const f=dias[i];let v=a.d[i]==="X"&&f>=hoy?"":a.d[i]||(f<hoy?"X":"");
+        if((u.alta&&f<u.alta)||(u.baja&&f>u.baja))return v==="X"?"":v;
+        if(v==="O"||v===0.5){const fe=festivoDe(f);if(v==="O"&&fe)marcados.push("Trabajó en día festivo ("+DIAS[(i+1)%7]+", "+fe.nota+")");return v}
+        const m=mk.find(x=>x.fecha===f)||(a.d[i]===undefined?festivoDe(f):null);if(!m)return v;
+        if(m.tipo!=="F")marcados.push(MARCA_TXT[m.tipo]+": "+DIAS[(i+1)%7]+(m.nota?" ("+m.nota+")":""));return m.tipo});
+      const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
       const pu=u.pu===""||u.pu==null?"":Number(u.pu);
-      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O"&&dias[i]<hoy);
+      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O"&&dias[i]<hoy&&!MARCA_TXT[d[i]]);
       const sinS=fs.filter(i=>a.falta[i]==="salida").map(i=>DIAS[(+i+1)%7]),sinE=fs.filter(i=>a.falta[i]==="entrada").map(i=>DIAS[(+i+1)%7]);
-      if(sinS.length)obs.push("Sin salida: "+sinS.join(", "));if(sinE.length)obs.push("Sin entrada: "+sinE.join(", "));if(a.dom)obs.push("Checó el domingo");if(a.ret&&a.ret.length)obs.push("Retardos: "+a.ret.length+" ("+a.ret.join(", ")+")");
+      if(sinS.length)obs.push("Sin salida: "+sinS.join(", "));if(sinE.length)obs.push("Sin entrada: "+sinE.join(", "));if(a.dom)obs.push("Checó el domingo");if(a.ret&&a.ret.length)obs.push("Retardos: "+a.ret.length+" ("+a.ret.join(", ")+")");obs.push(...marcados);
+      if(u.alta&&u.alta>lun)obs.push("Alta el "+fmtD(u.alta));if(u.baja&&u.baja<=dias[5])obs.push("Baja el "+fmtD(u.baja));
       return {userId:a.userId,nombre:a.nombre||u.nombre||"",categoria:u.categoria||"",proveedor:u.proveedor||"",pu,dias:d,n,total:pu===""?null:pu*n,obs:obs.join(". ")}});
     out.push({id:o.id,nombre:o.nombre,filas});
   });
   return out;
 }
 async function cargarNom(){if(cargarNom.busy)return;cargarNom.busy=true;S.nErr="";const k=S.nDesde;
-  try{const r=await api("registros",{desde:k,hasta:addDays(k,6)});await cargarCierres();if(k===S.nDesde)S.nRows=r.rows}catch(e){S.nRows=[];S.nErr=e.net?"Sin internet. La nómina necesita conexión.":e.message}cargarNom.busy=false;render()}
+  try{const r=await api("registros",{desde:k,hasta:addDays(k,6)});let mk=[];try{mk=await api("marcas",{desde:k,hasta:addDays(k,6)})}catch(e){}await cargarCierres();if(k===S.nDesde){S.nMarcas=mk;S.nRows=r.rows}}catch(e){S.nRows=[];S.nErr=e.net?"Sin internet. La nómina necesita conexión.":e.message}cargarNom.busy=false;render()}
 function nominaFiltrada(){const l=nominaCalc();return S.nObra?l.filter(o=>o.id===S.nObra):l}
 function nomObraSel(){const l=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));if(S.nObra&&!l.some(o=>o.id===S.nObra))S.nObra="";
   return '<label class="f">Obra<select class="sel" id="n-obra"><option value="">Todas las obras</option>'+l.map(o=>'<option value="'+esc(o.id)+'"'+(S.nObra===o.id?" selected":"")+'>'+esc(o.nombre)+(o.activa?"":" (desactivada)")+'</option>').join("")+'</select></label>'}
 function nominaHtml(){
   if(!S.nDesde)S.nDesde=lunes(iso(new Date()));
-  let h='<div class="filters"><label class="f">Semana que empieza el lunes<input class="inp" type="date" id="n-desde" value="'+S.nDesde+'"></label><button class="btn" data-act="nsem" data-v="-7">Semana anterior</button><button class="btn" data-act="nsem" data-v="0">Esta semana</button><button class="btn" data-act="nsem" data-v="7">Siguiente</button>'+nomObraSel()+'<button class="btn primary" data-act="nom-exportar">Descargar Excel</button></div>';
+  let h='<div class="filters"><label class="f">Semana que empieza el lunes<input class="inp" type="date" id="n-desde" value="'+S.nDesde+'"></label><button class="btn" data-act="nsem" data-v="-7">Semana anterior</button><button class="btn" data-act="nsem" data-v="0">Esta semana</button><button class="btn" data-act="nsem" data-v="7">Siguiente</button>'+nomObraSel()+''+(isAdmin()?'<button class="btn" data-act="festivo">Día festivo</button>':"")+'<button class="btn primary" data-act="nom-exportar">Descargar Excel</button></div>';
   if(S.nRows===null){cargarNom();return h+'<div class="card empty">Cargando</div>'}
   if(S.nErr)return h+'<div class="card empty">'+esc(S.nErr)+'</div>';
   const obras=nominaFiltrada();const ci=cerrada(S.nDesde);
   if(isAdmin()||ci)h+='<div class="'+"card"+'" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:12px 14px">'+
     (ci?'<span style="flex:1">Semana cerrada por '+esc(ci.por)+'. Nadie puede corregir checadas de esta semana mientras siga cerrada.</span>'+(isAdmin()?'<button class="btn sm" data-act="cierre" data-v="0">Abrir semana</button>':"")
        :'<span style="flex:1">Cuando ya pagaste esta semana, ciérrala para que nadie cambie las checadas después.</span><button class="btn sm primary" data-act="cierre" data-v="1">Cerrar semana</button>')+'</div>';
-  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó o que no checó su salida, y 0.5 es que le faltó la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
+  h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó o que no checó su salida, y 0.5 es que le faltó la entrada. P es permiso, I incapacidad, V vacaciones y F día festivo; esas letras no suman al total. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día'+(isAdmin()&&!ci?', y toca un día para marcarle permiso, incapacidad o vacaciones':"")+'.</p>';
+  const fes=[0,1,2,3,4,5].map(i=>addDays(S.nDesde,i)).map(f=>{const x=festivoDe(f);return x?DIAS[parse(f).getDay()]+" "+fmtD(f)+": "+x.nota:""}).filter(Boolean);
+  if(fes.length)h+='<p class="hint" style="margin:0 0 10px">Días festivos de esta semana: '+esc(fes.join("; "))+'.</p>';
   if(!obras.length)return h+'<div class="card empty">'+(S.nObra?"Esta obra no tiene personal ni checadas en esta semana.":"No hay personal ni checadas en esta semana.")+'</div>';
   obras.forEach(o=>{const sub=o.filas.reduce((a,f)=>a+(f.total||0),0);const sinPu=o.filas.filter(f=>f.pu==="").length;
     h+='<div class="card"><h2>Obra: '+esc(o.nombre)+'</h2><div class="tw"><table class="dt nom"><thead><tr><th>No.</th><th>Nombre</th><th>Categoría</th><th>Proveedor</th><th class="r">P. U</th>'+DIAS_N.map(d=>'<th class="d">'+d.slice(0,3)+'</th>').join("")+'<th class="r">Total</th><th>Observaciones</th></tr></thead><tbody>'+
       o.filas.map((f,i)=>'<tr><td>'+(i+1)+'</td><td><button class="link" data-act="pago-edit" data-id="'+esc(f.userId)+'">'+esc(f.nombre)+'</button></td><td>'+esc(f.categoria)+'</td><td>'+esc(f.proveedor)+'</td><td class="r">'+(f.pu===""?'<span style="color:var(--warn)">falta</span>':money(f.pu))+'</td>'+
-        f.dias.map(v=>'<td class="d'+(v===0.5?" m":v==="X"?" f":"")+'">'+(v==="O"?"O":v==="X"?"X":v===0.5?"0.5":"")+'</td>').join("")+'<td class="r"><b>'+(f.total==null?(f.n?f.n+" días":""):money(f.total))+'</b></td><td class="obs">'+esc(f.obs)+'</td></tr>').join("")+
+        f.dias.map((v,k)=>'<td class="d'+(v===0.5?" m":v==="X"?" f":MARCA_TXT[v]?" k":"")+'"'+(isAdmin()&&!ci&&v!=="O"?' data-act="marca" data-id="'+esc(f.userId)+'" data-i="'+k+'" title="'+esc(MARCA_TXT[v]||"Marcar permiso, incapacidad o vacaciones")+'"':MARCA_TXT[v]?' title="'+esc(MARCA_TXT[v])+'"':"")+'>'+(v==="O"?"O":v==="X"?"X":v===0.5?"0.5":MARCA_TXT[v]?v:"")+'</td>').join("")+'<td class="r"><b>'+(f.total==null?(f.n?f.n+" días":""):money(f.total))+'</b></td><td class="obs">'+esc(f.obs)+'</td></tr>').join("")+
       '<tr class="tot"><td colspan="11" class="r">Subtotal</td><td class="r">'+money(sub)+'</td><td></td></tr></tbody></table></div>'+(sinPu?'<p class="hint" style="margin:10px 0 0;color:var(--warn)">'+sinPu+(sinPu===1?" persona no tiene":" personas no tienen")+' pago por día, así que no suman al subtotal.</p>':"")+'</div>'});
   return h;
 }
+function marcaModal(uid,i){const u=S.usuarios.find(x=>x.id===uid)||{nombre:""};const f=addDays(S.nDesde,i);
+  const m=(S.nMarcas||[]).find(x=>x.userId===uid&&x.fecha===f);
+  openModal('<h2>Marcar día</h2><p class="hint">'+esc(u.nombre)+' · '+DIAS[parse(f).getDay()]+' '+fmtD(f)+'</p><form id="marca-form" autocomplete="off" style="display:flex;flex-direction:column;gap:10px">'+
+    [["","Sin marca (cuenta como venga en las checadas)"],["P","Permiso"],["I","Incapacidad"],["V","Vacaciones"]].map(o=>'<label class="row" style="font-size:15px"><input type="radio" name="tipo" value="'+o[0]+'"'+((m?m.tipo:"")===o[0]?" checked":"")+'> '+o[1]+'</label>').join("")+
+    '<label class="f">Nota (opcional)<input class="inp" name="nota" value="'+esc(m?m.nota:"")+'" placeholder="Cita en el IMSS"></label></form><p class="err" id="mk-err"></p>'+
+    '<div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="marca-save" data-id="'+esc(uid)+'" data-f="'+f+'">Guardar</button></div>')}
+function festivoModal(){const dias=[0,1,2,3,4,5].map(i=>addDays(S.nDesde,i));
+  openModal('<h2>Día festivo</h2><p class="hint">Los festivos oficiales ya salen solos. Aquí puedes marcar otros para toda la obra, como el 3 de mayo, o quitar los que pusiste.</p><form id="fes-form" autocomplete="off" style="display:flex;flex-direction:column;gap:10px">'+
+    '<label class="f">Día<select class="sel" name="fecha">'+dias.map(f=>{const x=festivoDe(f);return '<option value="'+f+'">'+esc(DIAS[parse(f).getDay()]+" "+fmtD(f)+(x?" (ya es festivo: "+x.nota+")":""))+'</option>'}).join("")+'</select></label>'+
+    '<label class="f">Nombre<input class="inp" name="nota" placeholder="Día de la Santa Cruz"></label></form><p class="err" id="fes-err"></p>'+
+    '<div class="acts"><button class="btn" data-act="fes-save" data-v="0" style="margin-right:auto">Quitar festivo</button><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="fes-save" data-v="1">Marcar festivo</button></div>')}
+async function recargarMarcas(){S.nMarcas=await api("marcas",{desde:S.nDesde,hasta:addDays(S.nDesde,6)})}
 function pagoModal(u){
   openModal('<h2>Datos de pago</h2><p class="hint">'+esc(u.nombre)+'</p><form id="pago-form" autocomplete="off">'+
     '<label class="f">Categoría<input class="inp" name="categoria" value="'+esc(u.categoria||"")+'" placeholder="Oficial albañil"></label>'+
@@ -872,8 +911,29 @@ function ajustesHtml(){
     '<label class="f">Secret access key<input class="inp" name="secret" type="password" autocomplete="new-password" spellcheck="false"></label>'+
     '<label class="f">Región<input class="inp" name="region" value="'+esc(a.region||"us-east-1")+'" autocapitalize="none" spellcheck="false"></label></form>'+
     '<p class="err" id="aws-err"></p><div class="row"><button class="btn primary" data-act="aws-guardar">Guardar llaves</button><button class="btn" data-act="aws-probar"'+(a.configurado?"":" disabled")+'>Probar conexión</button>'+(a.configurado?'<button class="btn" data-act="aws-borrar" style="color:var(--bad)">Quitar llaves</button>':"")+'<span id="aws-msg" class="hint" style="margin:0"></span></div>'+
-    '<p class="hint" style="margin-top:14px">Las llaves se guardan en el servidor y nunca se vuelven a mostrar completas.</p></div>';
+    '<p class="hint" style="margin-top:14px">Las llaves se guardan en el servidor y nunca se vuelven a mostrar completas.</p></div>'+mantHtml()+bitHtml();
 }
+/* ---------- respaldos y fotos viejas ---------- */
+const GB=b=>(b/1073741824).toLocaleString("es-MX",{maximumFractionDigits:1})+" GB";
+function mantHtml(){
+  if(!S.mant){if(!S.mantBusy){S.mantBusy=true;api("estadoMant").then(r=>{S.mant=r}).catch(e=>{S.mant={error:e.message}}).finally(()=>{S.mantBusy=false;if(S.tab==="ajustes")render()})}return '<div class="card empty">Cargando respaldos</div>'}
+  const m=S.mant;if(m.error)return '<div class="card"><h2>Respaldos y fotos</h2><p class="err">'+esc(m.error)+'</p></div>';
+  const pct=m.usado!=null&&m.limite?Math.round(m.usado/m.limite*100):null;
+  return '<div class="card"><h2>Respaldos y fotos</h2>'+
+    (m.tarea?'':'<p class="warnbox">El respaldo automático todavía no está programado. En el editor de Apps Script ejecuta una vez la función probar y acepta los permisos.</p>')+
+    '<p>Último respaldo: <b>'+(m.ultimoRespaldo?esc(fmtTs(m.ultimoRespaldo)):"todavía ninguno")+'</b>. Cada semana se guarda una copia de la hoja de datos y se quedan las últimas 8'+(m.carpeta?' en la carpeta <a href="'+esc(m.carpeta)+'" target="_blank" rel="noopener">Checador H3 - respaldos</a>':"")+'.</p>'+
+    (pct!=null?'<p>Espacio de Drive usado: <b>'+GB(m.usado)+' de '+GB(m.limite)+'</b> ('+pct+'%)'+(pct>=80?' <span class="tag warn">Casi lleno</span>':"")+'</p>':"")+
+    '<label class="f" style="max-width:420px;margin-top:6px">Borrar las fotos de checadas con más de<select class="sel" id="mant-meses">'+[[0,"Nunca"],[3,"3 meses"],[6,"6 meses"],[12,"12 meses"],[24,"24 meses"]].map(o=>'<option value="'+o[0]+'"'+(m.fotosMeses===o[0]?" selected":"")+'>'+o[1]+'</option>').join("")+'</select></label>'+
+    '<p class="hint">Se van a la papelera de Drive (ahí duran 30 días por si te arrepientes). Las fotos pequeñas del reporte, las fotos de cara del personal y la hoja de datos no se borran.'+(m.borradas?' Última limpieza: '+esc(m.borradas)+'.':"")+'</p>'+
+    '<div class="row"><button class="btn" data-act="mant-respaldo">Respaldar ahora</button><span id="mant-msg" class="hint" style="margin:0"></span></div></div>'}
+/* ---------- bitácora de cambios ---------- */
+function bitHtml(){const mes=S.bitMes||iso(new Date()).slice(0,7);
+  let h='<div class="card"><h2>Bitácora de cambios</h2><p class="hint">Todo lo que se corrige, borra, aprueba o cambia en la app, con quién lo hizo y cuándo.</p><div class="filters" style="margin:0 0 10px"><label class="f">Mes<input class="inp" type="month" id="bit-mes" value="'+mes+'" max="'+iso(new Date()).slice(0,7)+'"></label></div>';
+  if(S.bit==null||S.bitK!==mes){if(!S.bitBusy){S.bitBusy=true;api("bitacora",{mes}).then(r=>{S.bit=r;S.bitK=mes;S.bitErr=""}).catch(e=>{S.bit=[];S.bitK=mes;S.bitErr=e.message}).finally(()=>{S.bitBusy=false;if(S.tab==="ajustes")render()})}return h+'<p class="hint">Cargando</p></div>'}
+  if(S.bitErr)return h+'<p class="err">'+esc(S.bitErr)+'</p></div>';
+  if(!S.bit.length)return h+'<p class="hint">No hubo cambios en este mes.</p></div>';
+  return h+'<div class="tw"><table class="dt"><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Detalle</th></tr></thead><tbody>'+
+    S.bit.map(b=>'<tr><td style="white-space:nowrap">'+esc(fmtTs(b.ts))+'</td><td>'+esc(b.quien)+'</td><td>'+esc(b.accion)+'</td><td style="white-space:normal">'+esc(b.detalle)+'</td></tr>').join("")+'</tbody></table></div></div>'}
 function usuariosHtml(){
   const rk={admin:0,supervisor:1,trabajador:2,base:3};const l=S.usuarios.filter(u=>u.rol!=="personal").slice().sort((a,b)=>rk[a.rol]-rk[b.rol]||String(a.nombre).localeCompare(b.nombre));
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Usuarios</h2><button class="btn primary" data-act="user-new">Nuevo usuario</button></div>'+
@@ -903,7 +963,7 @@ const A={
   clave:()=>{openModal('<h2>Cambiar contraseña</h2><form id="pw-form"><label class="f">Contraseña actual<input class="inp" type="password" name="a" autocomplete="current-password"></label><label class="f">Contraseña nueva<input class="inp" type="password" name="n" autocomplete="new-password"></label></form><p class="err" id="pw-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clave-save">Guardar</button></div>')},
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
-  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte"){S.rRows=null;S.per=null}if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();render();window.scrollTo(0,0)},
+  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte"){S.rRows=null;S.per=null}if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();if(S.tab==="ajustes"){S.mant=null;S.bit=null}render();window.scrollTo(0,0)},
   checar:t=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}
     if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
     const per=t&&t.dataset&&t.dataset.act==="checar-p"?t.dataset.id:"";
@@ -948,6 +1008,7 @@ const A={
   "ref-elegir":t=>{const i=$("#ref-in");i.dataset.id=t.dataset.id;i.dataset.extra=t.dataset.extra||"";i.value="";i.click()},
   "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
     try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
+  "mant-respaldo":async t=>{t.disabled=true;const m=$("#mant-msg");m.textContent="Copiando la hoja";try{S.mant=await api("respaldarAhora");S.bit=null;render();toast("Respaldo listo.")}catch(e){t.disabled=false;m.textContent=e.message}},
   "aws-probar":async t=>{t.disabled=true;const m=$("#aws-msg");m.textContent="Probando";try{await api("probarAws");m.innerHTML='<span class="tag ok">Conexión correcta</span>'}catch(e){m.textContent=e.message}t.disabled=false},
   "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
   "user-edit":async t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);if(!u)return;userModal(u);
@@ -956,6 +1017,14 @@ const A={
   nsem:t=>{const v=+t.dataset.v;S.nDesde=v===0?lunes(iso(new Date())):addDays(S.nDesde,v);S.nRows=null;render()},
   "cierre":async t=>{const c=t.dataset.v==="1";if(c&&!confirm("¿Cerrar la semana del "+fmtD(S.nDesde)+"? Ya no se van a poder corregir sus checadas hasta que la abras."))return;
     t.disabled=true;try{S.cierres=await api("cerrarSemana",S.nDesde,c);render();toast(c?"Semana cerrada.":"Semana abierta.")}catch(e){t.disabled=false;toast(e.message)}},
+  marca:t=>marcaModal(t.dataset.id,+t.dataset.i),
+  "marca-save":async t=>{const f=new FormData($("#marca-form"));const err=$("#mk-err");t.disabled=true;err.textContent="Guardando";
+    try{await api("guardarMarca",{userId:t.dataset.id,fecha:t.dataset.f,tipo:String(f.get("tipo")||""),nota:String(f.get("nota")||"")});await recargarMarcas();closeModal();render()}catch(e){t.disabled=false;err.textContent=e.message}},
+  festivo:()=>festivoModal(),
+  "fes-save":async t=>{const f=new FormData($("#fes-form"));const err=$("#fes-err");const fecha=String(f.get("fecha")||"");const pon=t.dataset.v==="1";
+    if(!pon&&!(S.nMarcas||[]).some(m=>m.userId==="*"&&m.fecha===fecha)){err.textContent=festivosOf(+fecha.slice(0,4))[fecha]?"Ese es un festivo oficial y no se puede quitar. Si la gente trabajó, sus checadas cuentan normal.":"Ese día no tiene festivo marcado a mano.";return}
+    t.disabled=true;err.textContent="Guardando";
+    try{await api("guardarMarca",{userId:"*",fecha,tipo:pon?"F":"",nota:String(f.get("nota")||"")});await recargarMarcas();closeModal();render()}catch(e){t.disabled=false;err.textContent=e.message}},
   "pago-edit":t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);if(u)pagoModal(u);else toast("Esa persona ya no está dada de alta.")},
   "pago-save":async t=>{const f=new FormData($("#pago-form"));const err=$("#pg-err");const pu=String(f.get("pu")||"").replace(/[$,\s]/g,"");
     if(pu&&!(isFinite(+pu)&&+pu>=0)){err.textContent="El pago por día debe ser un número, por ejemplo 450.";return}
@@ -1007,8 +1076,9 @@ const A={
   "sinsal":t=>{const x=(S.sinSal||[])[+t.dataset.i];if(x){S.turnoEd=x;turnoModal(x)}},
   "persona-edit":t=>personaModal(S.usuarios.find(x=>x.id===t.dataset.id),t.dataset.obra),
   "persona-save":async t=>{const f=new FormData($("#persona-form"));const err=$("#pf-err");const oid=t.dataset.obra;
-    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),obraId:oid,activo:t.dataset.id?!!f.get("activo"):true};
+    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),obraId:oid,activo:t.dataset.id?!!f.get("activo"):true,alta:String(f.get("alta")||""),baja:String(f.get("baja")||"")};
     if(!p.nombre){err.textContent="Escribe el nombre.";return}
+    if(p.alta&&p.baja&&p.baja<p.alta){err.textContent="La fecha de baja no puede ser antes de la de alta.";return}
     t.disabled=true;err.textContent="Guardando";try{S.usuarios=await api("guardarPersona",p);closeModal();render();crewModal(oid);refrescarPersonal()}catch(e){t.disabled=false;err.textContent=e.message}},
   "crew-save":async t=>{const oid=t.dataset.id;const ids=[...document.querySelectorAll(".crew-ck")].filter(c=>c.checked).map(c=>c.value);t.disabled=true;
     try{S.usuarios=await api("asignarObra",oid,ids);closeModal();render();toast("Personal guardado.");refrescarPersonal()}catch(e){t.disabled=false;toast(e.message)}},
@@ -1034,6 +1104,8 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="n-obra"){S.nObra=t.value;render()}
   if(t.id==="per-mes"&&t.value&&S.per){S.per.mes=t.value;S.per.rows=null;render()}
   if(t.id==="n-desde"&&t.value){S.nDesde=lunes(t.value);S.nRows=null;render()}
+  if(t.id==="bit-mes"&&t.value){S.bitMes=t.value;S.bit=null;render()}
+  if(t.id==="mant-meses"){const v=+t.value;if(v&&!confirm("¿Borrar las fotos de checadas con más de "+v+" meses? Se revisa cada madrugada."))t.value=String((S.mant||{}).fotosMeses||0);else api("guardarMant",{fotosMeses:v}).then(r=>{S.mant=r;S.bit=null;render();toast(v?"Listo. Las fotos de más de "+v+" meses se borran cada madrugada.":"Listo. Las fotos ya no se borran.")}).catch(e=>toast(e.message))}
   if((t.id==="r-desde"||t.id==="r-hasta")&&t.value){S[t.id==="r-desde"?"rDesde":"rHasta"]=t.value;if(S.rHasta<S.rDesde)S.rHasta=S.rDesde;S.rRows=null;render()}
 });
 document.addEventListener("submit",async e=>{
