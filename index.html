@@ -640,8 +640,29 @@ function sinSalHtml(){
   if(S.sinSal==null){cargarSinSal();return ""}
   if(!S.sinSal.length)return "";
   return '<div class="card"><h2>Entradas sin salida</h2><p class="hint">De los últimos 7 días, sin contar hoy. Si la persona sí trabajó y nada más olvidó checar, '+(isAdmin()?'ponle la salida con "Poner salida" para que la nómina no le cuente medio día.':'avísale al administrador para que le ponga la salida antes de la nómina.')+'</p><ul class="list">'+
-    S.sinSal.map((t,i)=>'<li><div class="grow"><b>'+esc(t.nombre)+'</b><div class="sub">'+fmtD(t.fecha)+' · entró '+esc(t.e.hora)+' · '+esc(t.obra)+'</div></div>'+(isAdmin()?'<button class="btn sm" data-act="sinsal" data-i="'+i+'">Poner salida</button>':'<span class="tag bad">Sin salida</span>')+'</li>').join("")+'</ul></div>';
+    S.sinSal.map((t,i)=>'<li><div class="grow"><b>'+esc(t.nombre)+'</b><div class="sub">'+fmtD(t.fecha)+' · entró '+esc(t.e.hora)+' · '+esc(t.obra)+'</div></div>'+(isAdmin()&&!cerrada(t.fecha)?'<button class="btn sm" data-act="sinsal" data-i="'+i+'">Poner salida</button>':'<span class="tag bad">Sin salida</span>')+'</li>').join("")+'</ul></div>';
 }
+
+/* ---------- historial de una persona (se abre tocando su nombre en el Reporte) ---------- */
+async function cargarPer(){const P=S.per;if(!P||P.busy)return;P.busy=true;const k=P.mes;
+  try{const d1=k+"-01",d2=addDays(addDays(d1,32).slice(0,8)+"01",-1);const r=await api("registros",{desde:d1,hasta:d2});await cargarCierres();if(S.per===P&&P.mes===k){P.rows=r.rows.filter(x=>x.userId===P.id);P.err=""}}
+  catch(e){if(S.per===P){P.rows=[];P.err=e.net?"Sin internet. Esta vista necesita conexión.":e.message}}
+  P.busy=false;render()}
+function personaHtml(){const P=S.per;
+  let h='<div class="filters"><button class="btn" data-act="persona-x">← Regresar al reporte</button><label class="f">Mes<input class="inp" type="month" id="per-mes" value="'+P.mes+'" max="'+iso(new Date()).slice(0,7)+'"></label></div>';
+  if(!P.rows){cargarPer();return h+'<div class="card empty">Cargando</div>'}
+  if(P.err)return h+'<div class="card empty">'+esc(P.err)+'</div>';
+  const ts=turnos(P.rows);const dias=new Set(ts.map(t=>t.fecha));
+  const comp=ts.filter(t=>t.e&&t.s).length,sinS=ts.filter(t=>t.e&&!t.s&&t.fecha<iso(new Date())).length,ret=ts.filter(t=>retardo(t.e)).length,hrs=ts.reduce((a,t)=>a+(t.horas||0),0);
+  h+='<div class="card"><h2>'+esc(P.nombre)+'</h2><p class="hint">'+esc(MESES[+P.mes.slice(5)-1]+" de "+P.mes.slice(0,4))+'</p>'+
+    '<div class="tiles"><div class="tile"><div class="v">'+dias.size+'</div><div class="l">días que checó</div></div><div class="tile"><div class="v">'+comp+'</div><div class="l">turnos completos</div></div>'+
+    '<div class="tile"><div class="v"'+(sinS?' style="color:var(--bad)"':"")+'>'+sinS+'</div><div class="l">sin salida</div></div><div class="tile"><div class="v"'+(ret?' style="color:var(--warn)"':"")+'>'+ret+'</div><div class="l">retardos</div></div>'+
+    '<div class="tile"><div class="v">'+fmtH(hrs)+'</div><div class="l">horas</div></div></div></div>';
+  if(!ts.length)return h+'<div class="card empty">No checó en este mes.</div>';
+  h+='<div class="card"><div class="tw"><table class="dt"><thead><tr><th>Día</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th><th>Avisos</th></tr></thead><tbody>'+
+    ts.slice().reverse().map(t=>{const x=turnoInfo(t,t.fecha);return '<tr><td>'+esc(DIAS[parse(t.fecha).getDay()])+' '+fmtD(t.fecha)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+x.horas+'</td><td>'+x.av+'</td></tr>'}).join("")+
+    '</tbody></table></div><p class="hint" style="margin:10px 0 0">Toca una foto para verla en grande y ver en el mapa dónde checó.</p></div>';
+  return h}
 
 /* turnos: cada entrada con su salida */
 function turnos(rows){
@@ -675,10 +696,19 @@ function hoyHtml(){
 function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;const w=k?"salida":"entrada";if(r.fuera===true)av.push('<span class="tag warn" title="Distancia a la obra">'+w+' a '+fmtM(r.distancia)+'</span>');if(r.lat===""||r.lat==null)av.push('<span class="tag warn">'+w+' sin ubicación</span>')});
       [t.e,t.s].forEach((r,k)=>{const c=caraTag(r,k?"salida":"entrada");if(c)av.push(c)});
       [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
+      const rt=retTag(t.e);if(rt)av.push(rt);
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
 }
 async function cargarDia(d){if(cargarDia.busy)return;cargarDia.busy=true;S.diaErr="";try{const r=await api("registros",{desde:d,hasta:d});if((S.dia||iso(new Date()))===d){S.diaAt=new Date();S.diaRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.diaRows=[];S.diaErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarDia.busy=false;render()}
+/* retardo: minutos después de la hora de entrada de la obra, solo si pasa la tolerancia */
+function minsDe(h){const m=/^(\d{1,2}):(\d{2})/.exec(String(h||""));return m?(+m[1])*60+(+m[2]):null}
+function retardo(r){if(!r||r.tipo!=="entrada")return 0;const o=S.obras.find(x=>x.id===r.obraId);if(!o||!o.entrada)return 0;
+  const d=minsDe(r.hora)-minsDe(o.entrada);return d>(Number(o.tolerancia)||0)?d:0}
+function retTag(r){const m=retardo(r);return m?'<span class="tag warn" title="Su hora de entrada es '+esc((S.obras.find(x=>x.id===r.obraId)||{}).entrada||"")+'">Retardo '+m+' min</span>':""}
+/* semanas de nómina cerradas */
+function cerrada(fecha){return S.cierres?S.cierres[lunes(fecha)]||null:null}
+async function cargarCierres(){if(!veTodo())return;try{S.cierres=await api("cierres")}catch(e){S.cierres=S.cierres||{}}}
 function lunes(d){const x=parse(d);const k=(x.getDay()+6)%7;x.setDate(x.getDate()-k);return iso(x)}
 function reporteHtml(){
   if(!S.rDesde){S.rDesde=lunes(iso(new Date()));S.rHasta=addDays(S.rDesde,6)}
@@ -686,20 +716,21 @@ function reporteHtml(){
     '<button class="btn" data-act="sem" data-v="-7">Semana anterior</button><button class="btn" data-act="sem" data-v="0">Esta semana</button><button class="btn primary" data-act="exportar">Exportar a Sheets</button></div>';
   if(S.rRows===null){cargarRep();return h+'<div class="card empty">Cargando</div>'}
   if(S.rErr)return h+'<div class="card empty">'+esc(S.rErr)+'<div style="margin-top:10px"><button class="btn" data-act="sem" data-v="0">Reintentar</button></div></div>';
+  if(S.per)return personaHtml();
   const ts=turnos(S.rRows);
   if(!ts.length)return h+'<div class="card empty">No hay checadas en este periodo.</div>';
-  const acc={};ts.forEach(t=>{const k=t.userId;const a=acc[k]||(acc[k]={nombre:t.nombre,dias:new Set(),horas:0,sin:0,fuera:0,cara:0,obras:{}});if((t.e&&(t.e.cara==="no"||t.e.cara==="sincara"))||(t.s&&(t.s.cara==="no"||t.s.cara==="sincara")))a.cara++;a.dias.add(t.fecha);if(t.horas!=null)a.horas+=t.horas;else a.sin++;if((t.e&&t.e.fuera===true)||(t.s&&t.s.fuera===true))a.fuera++;a.obras[t.obra]=(a.obras[t.obra]||0)+(t.horas||0)});
+  const acc={};ts.forEach(t=>{const k=t.userId;const a=acc[k]||(acc[k]={id:k,nombre:t.nombre,dias:new Set(),horas:0,sin:0,fuera:0,cara:0,ret:0,obras:{}});if(retardo(t.e))a.ret++;if((t.e&&(t.e.cara==="no"||t.e.cara==="sincara"))||(t.s&&(t.s.cara==="no"||t.s.cara==="sincara")))a.cara++;a.dias.add(t.fecha);if(t.horas!=null)a.horas+=t.horas;else a.sin++;if((t.e&&t.e.fuera===true)||(t.s&&t.s.fuera===true))a.fuera++;a.obras[t.obra]=(a.obras[t.obra]||0)+(t.horas||0)});
   const list=Object.values(acc).sort((a,b)=>a.nombre.localeCompare(b.nombre));
   const tot=list.reduce((a,x)=>a+x.horas,0);
-  h+='<div class="card"><h2>Horas por persona</h2><p class="hint">Del '+fmtD(S.rDesde)+' al '+fmtD(S.rHasta)+'. Las horas cuentan de cada entrada a su salida. Un turno sin salida no suma horas.</p><div class="tw"><table class="dt"><thead><tr><th>Persona</th><th class="r">Días</th><th class="r">Horas</th><th>Por obra</th><th class="r">Sin salida</th><th class="r">Fuera del radio</th><th class="r">Cara no coincide</th></tr></thead><tbody>'+
-    list.map(a=>'<tr><td><b>'+esc(a.nombre)+'</b></td><td class="r">'+a.dias.size+'</td><td class="r">'+fmtH(a.horas)+'</td><td style="white-space:normal;min-width:180px">'+Object.keys(a.obras).map(o=>esc(o)+' '+fmtH(a.obras[o])).join("<br>")+'</td><td class="r">'+(a.sin?'<span class="tag bad">'+a.sin+'</span>':"0")+'</td><td class="r">'+(a.fuera?'<span class="tag warn">'+a.fuera+'</span>':"0")+'</td><td class="r">'+(a.cara?'<span class="tag bad">'+a.cara+'</span>':"0")+'</td></tr>').join("")+
-    '<tr class="tot"><td>Total</td><td></td><td class="r">'+fmtH(tot)+'</td><td></td><td></td><td></td><td></td></tr></tbody></table></div></div>';
+  h+='<div class="card"><h2>Horas por persona</h2><p class="hint">Del '+fmtD(S.rDesde)+' al '+fmtD(S.rHasta)+'. Las horas cuentan de cada entrada a su salida. Un turno sin salida no suma horas.</p><div class="tw"><table class="dt"><thead><tr><th>Persona</th><th class="r">Días</th><th class="r">Horas</th><th>Por obra</th><th class="r">Sin salida</th><th class="r">Retardos</th><th class="r">Fuera del radio</th><th class="r">Cara no coincide</th></tr></thead><tbody>'+
+    list.map(a=>'<tr><td><button class="link" data-act="persona" data-id="'+esc(a.id)+'"><b>'+esc(a.nombre)+'</b></button></td><td class="r">'+a.dias.size+'</td><td class="r">'+fmtH(a.horas)+'</td><td style="white-space:normal;min-width:180px">'+Object.keys(a.obras).map(o=>esc(o)+' '+fmtH(a.obras[o])).join("<br>")+'</td><td class="r">'+(a.sin?'<span class="tag bad">'+a.sin+'</span>':"0")+'</td><td class="r">'+(a.ret?'<span class="tag warn">'+a.ret+'</span>':"0")+'</td><td class="r">'+(a.fuera?'<span class="tag warn">'+a.fuera+'</span>':"0")+'</td><td class="r">'+(a.cara?'<span class="tag bad">'+a.cara+'</span>':"0")+'</td></tr>').join("")+
+    '<tr class="tot"><td>Total</td><td></td><td class="r">'+fmtH(tot)+'</td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table></div></div>';
   h+='<div class="card"><h2>Detalle</h2><div class="tw"><table class="dt"><thead><tr><th>Fecha</th><th>Persona</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th>'+(isAdmin()?'<th></th>':"")+'</tr></thead><tbody>'+
-    ts.map((t,i)=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td>'+(isAdmin()?'<td class="r"><button class="btn sm" data-act="turno-edit" data-i="'+i+'">Corregir</button></td>':"")+'</tr>').join("")+'</tbody></table></div>'+(isAdmin()?'<p class="hint" style="margin:10px 0 0">Con Corregir puedes cambiar la hora o la obra, borrar una checada o agregar la que falte. Cada cambio queda anotado con tu nombre y el motivo.</p>':"")+'</div>';
+    ts.map((t,i)=>'<tr><td>'+fmtD(t.fecha)+'</td><td>'+esc(t.nombre)+'</td><td>'+esc(t.obra)+'</td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+(t.horas==null?'<span class="tag bad">Sin salida</span>':fmtH(t.horas))+'</td>'+(isAdmin()?'<td class="r">'+(cerrada(t.fecha)?'<span class="tag" title="La semana ya se cerró en Nómina">Cerrada</span>':'<button class="btn sm" data-act="turno-edit" data-i="'+i+'">Corregir</button>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>'+(isAdmin()?'<p class="hint" style="margin:10px 0 0">Con Corregir puedes cambiar la hora o la obra, borrar una checada o agregar la que falte. Cada cambio queda anotado con tu nombre y el motivo.</p>':"")+'</div>';
   S.rTurnos=ts;
   return h;
 }
-async function cargarRep(){if(cargarRep.busy)return;cargarRep.busy=true;S.rErr="";const k=S.rDesde+S.rHasta;try{const r=await api("registros",{desde:S.rDesde,hasta:S.rHasta});if(k===S.rDesde+S.rHasta){S.rRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.rRows=[];S.rErr=e.net?"Sin internet. El reporte necesita conexión.":e.message}cargarRep.busy=false;render()}
+async function cargarRep(){if(cargarRep.busy)return;cargarRep.busy=true;S.rErr="";const k=S.rDesde+S.rHasta;try{const r=await api("registros",{desde:S.rDesde,hasta:S.rHasta});await cargarCierres();if(k===S.rDesde+S.rHasta){S.rRows=r.rows;S.cacheRows=Object.assign(S.cacheRows||{},Object.fromEntries(r.rows.map(x=>[x.id,x])))}}catch(e){S.rRows=[];S.rErr=e.net?"Sin internet. El reporte necesita conexión.":e.message}cargarRep.busy=false;render()}
 function miasHtml(){
   const d=lunes(iso(new Date())),a=addDays(d,6);
   if(S.misRows===null){(async()=>{try{const r=await api("registros",{desde:addDays(d,-7),hasta:a});S.misRows=r.rows}catch(e){S.misRows=[];if(!e.net)toast(e.message)}render()})();return '<div class="card empty">Cargando</div>'}
@@ -763,6 +794,7 @@ function nominaCalc(){
   const ts=turnos(S.nRows||[]);const by={};
   ts.forEach(t=>{const r=t.e||t.s;const k=r.obraId+"|"+t.userId;const a=by[k]||(by[k]={obraId:r.obraId,obra:r.obra,userId:t.userId,nombre:t.nombre,d:{},falta:{},dom:false});
     if(t.fecha===dom){a.dom=true;return}const i=dias.indexOf(t.fecha);if(i<0)return;
+    const rm=retardo(t.e);if(rm){a.ret=a.ret||[];a.ret.push(DIAS[(i+1)%7]+" "+t.e.hora)}
     if(t.e&&t.s)a.d[i]="O";else{if(a.d[i]!=="O")a.d[i]=t.e?(a.d[i]===0.5?0.5:"X"):0.5;a.falta[i]=t.e?"salida":"entrada"}});
   const obras=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
   const usu=Object.fromEntries(S.usuarios.map(u=>[u.id,u]));
@@ -776,16 +808,16 @@ function nominaCalc(){
     const filas=[...gente.values()].sort((a,b)=>String(a.nombre).localeCompare(b.nombre)).map(a=>{const u=usu[a.userId]||{};
       const hoy=iso(new Date());const d=[0,1,2,3,4,5].map(i=>a.d[i]==="X"&&dias[i]>=hoy?"":a.d[i]||(dias[i]<hoy?"X":""));const n=d.reduce((x,v)=>x+(v==="O"?1:v===0.5?0.5:0),0);
       const pu=u.pu===""||u.pu==null?"":Number(u.pu);
-      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O");
+      const obs=[];const fs=Object.keys(a.falta).filter(i=>a.d[i]!=="O"&&dias[i]<hoy);
       const sinS=fs.filter(i=>a.falta[i]==="salida").map(i=>DIAS[(+i+1)%7]),sinE=fs.filter(i=>a.falta[i]==="entrada").map(i=>DIAS[(+i+1)%7]);
-      if(sinS.length)obs.push("Sin salida: "+sinS.join(", "));if(sinE.length)obs.push("Sin entrada: "+sinE.join(", "));if(a.dom)obs.push("Checó el domingo");
+      if(sinS.length)obs.push("Sin salida: "+sinS.join(", "));if(sinE.length)obs.push("Sin entrada: "+sinE.join(", "));if(a.dom)obs.push("Checó el domingo");if(a.ret&&a.ret.length)obs.push("Retardos: "+a.ret.length+" ("+a.ret.join(", ")+")");
       return {userId:a.userId,nombre:a.nombre||u.nombre||"",categoria:u.categoria||"",proveedor:u.proveedor||"",pu,dias:d,n,total:pu===""?null:pu*n,obs:obs.join(". ")}});
     out.push({id:o.id,nombre:o.nombre,filas});
   });
   return out;
 }
 async function cargarNom(){if(cargarNom.busy)return;cargarNom.busy=true;S.nErr="";const k=S.nDesde;
-  try{const r=await api("registros",{desde:k,hasta:addDays(k,6)});if(k===S.nDesde)S.nRows=r.rows}catch(e){S.nRows=[];S.nErr=e.net?"Sin internet. La nómina necesita conexión.":e.message}cargarNom.busy=false;render()}
+  try{const r=await api("registros",{desde:k,hasta:addDays(k,6)});await cargarCierres();if(k===S.nDesde)S.nRows=r.rows}catch(e){S.nRows=[];S.nErr=e.net?"Sin internet. La nómina necesita conexión.":e.message}cargarNom.busy=false;render()}
 function nominaFiltrada(){const l=nominaCalc();return S.nObra?l.filter(o=>o.id===S.nObra):l}
 function nomObraSel(){const l=S.obras.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre));if(S.nObra&&!l.some(o=>o.id===S.nObra))S.nObra="";
   return '<label class="f">Obra<select class="sel" id="n-obra"><option value="">Todas las obras</option>'+l.map(o=>'<option value="'+esc(o.id)+'"'+(S.nObra===o.id?" selected":"")+'>'+esc(o.nombre)+(o.activa?"":" (desactivada)")+'</option>').join("")+'</select></label>'}
@@ -794,7 +826,10 @@ function nominaHtml(){
   let h='<div class="filters"><label class="f">Semana que empieza el lunes<input class="inp" type="date" id="n-desde" value="'+S.nDesde+'"></label><button class="btn" data-act="nsem" data-v="-7">Semana anterior</button><button class="btn" data-act="nsem" data-v="0">Esta semana</button><button class="btn" data-act="nsem" data-v="7">Siguiente</button>'+nomObraSel()+'<button class="btn primary" data-act="nom-exportar">Descargar Excel</button></div>';
   if(S.nRows===null){cargarNom();return h+'<div class="card empty">Cargando</div>'}
   if(S.nErr)return h+'<div class="card empty">'+esc(S.nErr)+'</div>';
-  const obras=nominaFiltrada();
+  const obras=nominaFiltrada();const ci=cerrada(S.nDesde);
+  if(isAdmin()||ci)h+='<div class="'+"card"+'" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:12px 14px">'+
+    (ci?'<span style="flex:1">Semana cerrada por '+esc(ci.por)+'. Nadie puede corregir checadas de esta semana mientras siga cerrada.</span>'+(isAdmin()?'<button class="btn sm" data-act="cierre" data-v="0">Abrir semana</button>':"")
+       :'<span style="flex:1">Cuando ya pagaste esta semana, ciérrala para que nadie cambie las checadas después.</span><button class="btn sm primary" data-act="cierre" data-v="1">Cerrar semana</button>')+'</div>';
   h+='<p class="hint" style="margin:0 0 10px">'+esc(semanaTxt(S.nDesde))+'. O es que fue (checó entrada y salida), X es que faltó o que no checó su salida, y 0.5 es que le faltó la entrada. Toca el nombre de alguien para ponerle categoría, proveedor y pago por día.</p>';
   if(!obras.length)return h+'<div class="card empty">'+(S.nObra?"Esta obra no tiene personal ni checadas en esta semana.":"No hay personal ni checadas en esta semana.")+'</div>';
   obras.forEach(o=>{const sub=o.filas.reduce((a,f)=>a+(f.total||0),0);const sinPu=o.filas.filter(f=>f.pu==="").length;
@@ -818,6 +853,8 @@ function obraModal(o){
     '<div><label class="f">Ubicación<input class="inp" name="coords" id="coords" value="'+(v.lat||v.lng?v.lat+", "+v.lng:"")+'" placeholder="Pega coordenadas o un enlace de Google Maps"></label>'+
     '<div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="aqui">'+ICON.pin+' Usar mi ubicación actual</button><span class="hint" id="coords-msg" style="margin:0"></span></div></div>'+
     '<p class="hint" style="margin:0">Radio de la obra: 100 m. Es fijo para todas las obras.</p>'+
+    '<div class="row" style="gap:10px;align-items:flex-end"><label class="f" style="flex:1">Hora de entrada<input class="inp" type="time" name="entrada" value="'+esc(v.entrada||"")+'"></label><label class="f" style="flex:1">Tolerancia (minutos)<input class="inp" type="number" min="0" max="120" name="tolerancia" value="'+esc(v.tolerancia==null?10:v.tolerancia)+'"></label></div>'+
+    '<p class="hint" style="margin:0">Si alguien checa su entrada después de la hora más la tolerancia, se marca como retardo. Déjala vacía si la obra no tiene horario.</p>'+
     (o?'<label class="row" style="font-size:14px"><input type="checkbox" name="activa"'+(v.activa?" checked":"")+'> Activa (si la desmarcas, ya no aparece para checar)</label>':"")+
     '</form><p class="err" id="of-err"></p><div class="acts">'+(o?'<button class="btn" data-act="obra-del" data-id="'+esc(o.id)+'" style="margin-right:auto;color:var(--bad)">Borrar</button>':"")+'<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="obra-save" data-id="'+esc(o?o.id:"")+'">Guardar</button></div>');
 }
@@ -866,7 +903,7 @@ const A={
   clave:()=>{openModal('<h2>Cambiar contraseña</h2><form id="pw-form"><label class="f">Contraseña actual<input class="inp" type="password" name="a" autocomplete="current-password"></label><label class="f">Contraseña nueva<input class="inp" type="password" name="n" autocomplete="new-password"></label></form><p class="err" id="pw-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clave-save">Guardar</button></div>')},
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
-  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte")S.rRows=null;if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();render();window.scrollTo(0,0)},
+  tab:t=>{S.tab=t.dataset.v;S.done=null;if(S.tab==="hoy")S.diaRows=null;if(S.tab==="reporte"){S.rRows=null;S.per=null}if(S.tab==="mias")S.misRows=null;if(S.tab==="nomina")S.nRows=null;if(S.tab==="hoy")S.sinSal=null;if(S.tab==="revisar"){S.pend=null;S.rech=null}if(S.tab==="hoy")cargarApar();render();window.scrollTo(0,0)},
   checar:t=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}
     if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
     const per=t&&t.dataset&&t.dataset.act==="checar-p"?t.dataset.id:"";
@@ -902,7 +939,7 @@ const A={
       e=>{m.textContent=e.code===1?"No diste permiso de ubicación.":"No se pudo obtener la ubicación."},{enableHighAccuracy:true,timeout:20000,maximumAge:0})},
   "obra-save":async t=>{const f=new FormData($("#obra-form"));const err=$("#of-err");const raw=String(f.get("coords")||"").trim();const c=raw?parseCoords(raw):null;
     if(raw&&!c){err.textContent="No entendí la ubicación. Pega algo como 19.0414, -98.2063 o un enlace de Google Maps que tenga las coordenadas.";return}
-    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),lat:c?c.lat:"",lng:c?c.lng:"",radio:100,activa:t.dataset.id?!!f.get("activa"):true};
+    const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),lat:c?c.lat:"",lng:c?c.lng:"",radio:100,activa:t.dataset.id?!!f.get("activa"):true,entrada:String(f.get("entrada")||"").slice(0,5),tolerancia:Number(f.get("tolerancia")||0)};
     if(!p.nombre){err.textContent="Escribe el nombre.";return}
     t.disabled=true;err.textContent="Guardando";try{S.obras=await api("guardarObra",p);closeModal();render();toast("Obra guardada.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "obra-del":async t=>{if(!confirm("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
@@ -917,6 +954,8 @@ const A={
     if(u.tieneRef&&!(S.refCache||{})[u.id]){try{const d=await api("fotoRef",u.id);if(d){S.refCache=S.refCache||{};S.refCache[u.id]=d;const w=$("#ref-img-"+u.id);if(w)w.innerHTML='<img src="'+esc(d)+'" alt="">'}}catch(e){}}},
   crew:t=>crewModal(t.dataset.id),
   nsem:t=>{const v=+t.dataset.v;S.nDesde=v===0?lunes(iso(new Date())):addDays(S.nDesde,v);S.nRows=null;render()},
+  "cierre":async t=>{const c=t.dataset.v==="1";if(c&&!confirm("¿Cerrar la semana del "+fmtD(S.nDesde)+"? Ya no se van a poder corregir sus checadas hasta que la abras."))return;
+    t.disabled=true;try{S.cierres=await api("cerrarSemana",S.nDesde,c);render();toast(c?"Semana cerrada.":"Semana abierta.")}catch(e){t.disabled=false;toast(e.message)}},
   "pago-edit":t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);if(u)pagoModal(u);else toast("Esa persona ya no está dada de alta.")},
   "pago-save":async t=>{const f=new FormData($("#pago-form"));const err=$("#pg-err");const pu=String(f.get("pu")||"").replace(/[$,\s]/g,"");
     if(pu&&!(isFinite(+pu)&&+pu>=0)){err.textContent="El pago por día debe ser un número, por ejemplo 450.";return}
@@ -942,6 +981,8 @@ const A={
   "base-salir-ok":async t=>{const c=String(new FormData($("#bs-form")).get("c")||"");const err=$("#bs-err");if(!c){err.textContent="Escribe la contraseña.";return}
     t.disabled=true;err.textContent="Revisando";try{const r=await rawApi("login",S.me.usuario,c);try{await rawApi("logout",r.token)}catch(e){}closeModal();
       if(esFijo()){try{localStorage.removeItem(FIJO)}catch(e){}S.base=null;S.done=null;S.basePausa=false;render();toast("Este aparato ya no está fijo.")}else A.salir()}catch(e){t.disabled=false;err.textContent=e.net?"Sin internet. Para salir se necesita conexión.":"Contraseña incorrecta."}},
+  "persona":t=>{const id=t.dataset.id;const r=(S.rRows||[]).find(x=>x.userId===id);S.per={id,nombre:r?r.nombre:"",mes:[S.rHasta||iso(new Date()),iso(new Date())].sort()[0].slice(0,7),rows:null};render();window.scrollTo(0,0)},
+  "persona-x":()=>{S.per=null;render()},
   "turno-edit":t=>{const x=(S.rTurnos||[])[+t.dataset.i];if(x){S.turnoEd=x;turnoModal(x)}},
   "turno-save":async t=>{const x=S.turnoEd;if(!x)return;const f=new FormData($("#turno-form"));const err=$("#tf-err");
     const p={motivo:String(f.get("motivo")||"").trim(),cambios:[],borrar:[]};let nada=true;
@@ -991,6 +1032,7 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="obra"){S.obraSel=t.value;S.obraFija=true;const g=$("#gps");if(g)g.outerHTML=gpsHtml()}
   if(t.id==="dia"&&t.value){S.dia=t.value;S.diaRows=null;render()}
   if(t.id==="n-obra"){S.nObra=t.value;render()}
+  if(t.id==="per-mes"&&t.value&&S.per){S.per.mes=t.value;S.per.rows=null;render()}
   if(t.id==="n-desde"&&t.value){S.nDesde=lunes(t.value);S.nRows=null;render()}
   if((t.id==="r-desde"||t.id==="r-hasta")&&t.value){S[t.id==="r-desde"?"rDesde":"rHasta"]=t.value;if(S.rHasta<S.rDesde)S.rHasta=S.rDesde;S.rRows=null;render()}
 });
