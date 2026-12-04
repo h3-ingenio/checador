@@ -487,7 +487,8 @@ function autoObra(){
 autoObra.pinta=()=>{if(!esBase()&&S.screen==="app"&&S.tab==="checar"&&!S.done&&!S.sending)setTimeout(render,0)};
 const PREC_MAX=300;
 function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=PREC_MAX)}
-function tocaSalidaDe(u){return !!(u&&u.tipo==="entrada"&&Date.now()-new Date(u.ts).getTime()<20*3600e3)}
+/* de las 3 de la tarde en adelante toda checada es salida; antes, solo si ya checó entrada ese mismo día */
+function tocaSalidaDe(u){const now=new Date();if(now.getHours()>=15)return true;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(now))}
 function tocaSalida(){return tocaSalidaDe(S.ultima)}
 function personalDe(oid){return S.personal.filter(p=>(p.obras||[]).includes(oid)).sort((a,b)=>String(a.nombre).localeCompare(b.nombre))}
 
