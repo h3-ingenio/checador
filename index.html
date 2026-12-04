@@ -1184,6 +1184,14 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("online",()=>{S.offline=false;refrescar()});
 window.addEventListener("offline",()=>{S.offline=true;if(S.screen==="app")render()});
 setInterval(()=>{if(S.screen==="app"&&S.cola.some(q=>!q.error)&&!subirCola.busy)subirCola().then(render)},10000);
+/* botón Atrás de Android: primero cierra la ventana abierta; en la tablet fija nunca sale de la app
+   (si sale estando anclada, se queda trabada en la pantalla de inicio) */
+try{history.replaceState({ch:0},"");history.pushState({ch:1},"")}catch(e){}
+window.addEventListener("popstate",()=>{
+  if(!$("#modal").hidden)closeModal();
+  else if(!esBase()){history.back();return}
+  try{history.pushState({ch:1},"")}catch(e){}
+});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 arrancar();
