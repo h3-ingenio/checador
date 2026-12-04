@@ -378,26 +378,34 @@ async function colaTx(mode,fn){const db=await colaDb();return new Promise((res,r
 const colaPut=q=>colaTx("readwrite",st=>st.put(q));
 const colaDel=cid=>colaTx("readwrite",st=>st.delete(cid));
 const colaTodo=async()=>((await colaTx("readonly",st=>st.getAll()))||[]).filter(q=>!TOKEN||!S.me||(q.by||q.userId)===S.me.id).sort((a,b)=>a.ts-b.ts);
+/* sube la fila: hasta 3 a la vez, nunca dos de la misma persona juntas (para que entrada y salida queden en orden),
+   y sigue con las que se vayan agregando mientras sube */
 async function subirCola(){
   if(subirCola.busy||!TOKEN)return;subirCola.busy=true;
   try{
-    const lista=S.cola.slice().sort((a,b)=>a.ts-b.ts);
-    for(const q of lista){
-      if(q.error)continue;
-      const pl=Object.assign({},q.payload,{offline:Date.now()-q.ts>120000,reloj:Date.now()});
-      try{const r=await api("checar",pl);
-        await colaDel(q.cid);S.cola=S.cola.filter(x=>x.cid!==q.cid);
-        S.mias=S.mias.map(x=>x.cid===q.cid?r:x);if(S.ultima&&S.ultima.cid===q.cid)S.ultima=r;S.personal.forEach(pp=>{if(pp.ultima&&pp.ultima.cid===q.cid)pp.ultima=r});if(S.done&&S.done.cid===q.cid)S.done=r;
-        S.offline=false;S.diaRows=null;
-      }catch(e){
-        if(e.net){S.offline=true;break}
-        if(/sesión/i.test(e.message))break;
-        q.error=e.message;await colaPut(q);
-      }
+    for(let vuelta=0;vuelta<200;vuelta++){
+      const pend=S.cola.filter(q=>!q.error).sort((a,b)=>a.ts-b.ts);const vistos=new Set(),lote=[];
+      for(const q of pend){if(vistos.has(q.userId))continue;vistos.add(q.userId);lote.push(q);if(lote.length>=3)break}
+      if(!lote.length)break;
+      const res=await Promise.all(lote.map(subirUna));
+      if(res.includes("red")){S.offline=true;break}
+      if(res.includes("sesion"))break;
     }
   }finally{subirCola.busy=false}
   avisarCola();
   if(S.screen==="app")render();
+}
+async function subirUna(q){
+  const pl=Object.assign({},q.payload,{offline:!!q.sinRed,espera:Math.max(0,Date.now()-q.ts),reloj:Date.now()});
+  try{const r=await api("checar",pl);
+    await colaDel(q.cid);S.cola=S.cola.filter(x=>x.cid!==q.cid);
+    S.mias=S.mias.map(x=>x.cid===q.cid?r:x);if(S.ultima&&S.ultima.cid===q.cid)S.ultima=r;S.personal.forEach(pp=>{if(pp.ultima&&pp.ultima.cid===q.cid)pp.ultima=r});if(S.done&&S.done.cid===q.cid)S.done=r;
+    S.offline=false;S.diaRows=null;return "ok";
+  }catch(e){
+    if(e.net){if(!q.sinRed&&(!navigator.onLine||/^Sin conexión/.test(e.message))){q.sinRed=true;try{await colaPut(q)}catch(x){}}return "red"}
+    if(/sesión/i.test(e.message))return "sesion";
+    q.error=e.message;try{await colaPut(q)}catch(x){}return "error";
+  }
 }
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
@@ -519,7 +527,7 @@ async function checar(file,vivo){vivo=vivo||"";
       lat:p.lat,lng:p.lng,precision:p.precision,distancia:dist,fuera,pendiente:true,cara:cara.estado,caraTel:cara.dist==null?"":cara.dist,caraAws:"",vivo};
     const cid=(crypto.randomUUID?crypto.randomUUID():uidLargo());local.cid=cid;
     if(per)local.checo=S.me.nombre;
-    const q={cid,ts:now.getTime(),userId:quien.id,by:S.me.id,local,payload:{cid,ts:now.toISOString(),obraId:obra.id,personaId:per?per.id:"",foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision,cara:{estado:cara.estado,dist:cara.dist==null?"":cara.dist},vivo,fijo:esFijo(),aprender}};
+    const q={cid,ts:now.getTime(),userId:quien.id,by:S.me.id,local,sinRed:navigator.onLine===false,payload:{cid,ts:now.toISOString(),obraId:obra.id,personaId:per?per.id:"",foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision,cara:{estado:cara.estado,dist:cara.dist==null?"":cara.dist},vivo,fijo:esFijo(),aprender}};
     await colaPut(q);S.cola.push(q);
     try{localStorage.setItem(OK,obra.id)}catch(e){}
     if(per)per.ultima=local;else S.ultima=local;S.mias=S.mias.concat([local]);
@@ -1175,7 +1183,7 @@ async function refrescar(){if(S.screen!=="app")return;await subirCola();try{awai
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.screen==="app"){gpsStart();refrescar()}else if(document.visibilityState==="hidden")gpsStop()});
 window.addEventListener("online",()=>{S.offline=false;refrescar()});
 window.addEventListener("offline",()=>{S.offline=true;if(S.screen==="app")render()});
-setInterval(()=>{if(S.screen==="app"&&S.cola.length&&!subirCola.busy)subirCola().then(render)},30000);
+setInterval(()=>{if(S.screen==="app"&&S.cola.some(q=>!q.error)&&!subirCola.busy)subirCola().then(render)},10000);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 arrancar();
