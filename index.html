@@ -552,7 +552,7 @@ function render(){
   if(S.screen==="loading"){app.innerHTML='<div class="loading">Cargando</div>';return}
   if(S.screen==="login"){app.innerHTML=loginHtml();const f=document.querySelector(".login input");if(f&&!document.activeElement.closest(".login"))f.focus();return}
   if(esBase()){app.innerHTML=baseHtml();baseDespierta();clearTimeout(baseAuto.t);baseAuto.t=setTimeout(baseAuto,600);return}
-  const nPend=(S.pend||[]).length;const tabs=[["checar","Checar"]].concat(veTodo()?[["hoy","Asistencia del día"],["reporte","Reporte"],["revisar","Revisar"+(nPend?' <span class="nb">'+nPend+'</span>':"")]]:[["mias","Mis checadas"]]).concat(isAdmin()?[["nomina","Nómina"],["obras","Obras"],["usuarios","Usuarios"],["ajustes","Ajustes"]]:[]);
+  const nPend=(S.pend||[]).length;const tabs=[["checar","Checar"]].concat(veTodo()?[["hoy","Asistencia del día"],["reporte","Reporte"],["revisar","Revisar"+(nPend?' <span class="nb">'+nPend+'</span>':"")]]:[["mias","Mis checadas"]]).concat(isAdmin()?[["nomina","Nómina"],["obras","Obras"],["usuarios","Usuarios"],["ajustes","Ajustes"]]:veTodo()?[["obras","Personal"]]:[]);
   if(!tabs.some(t=>t[0]===S.tab))S.tab="checar";
   let h='<header class="top"><div class="wm"><b>H3</b><span>CHECADOR<br>DE ASISTENCIA</span></div><div class="who"><b>'+esc(S.me.nombre)+'</b>'+esc(ROL[S.me.rol]||"")+'</div><button class="icon-btn" data-act="menu" aria-label="Opciones">'+ICON.dots+'</button></header>'+
     '<div class="menu" id="menu" hidden><button data-act="clave">Cambiar contraseña</button><button data-act="salir">Salir</button></div>';
@@ -778,6 +778,8 @@ function miasHtml(){
 }
 function obrasHtml(){
   const l=S.obras;
+  if(!isAdmin())return '<div class="card"><h2>Personal de tus obras</h2><p class="hint">Aquí das de alta a tu personal, le tomas su foto de cara y marcas en qué obra trabaja. Solo ves tus obras asignadas.</p>'+
+    (l.length?'<ul class="list">'+l.map(o=>'<li><div class="grow"><b>'+esc(o.nombre)+'</b><div class="sub">'+crewTxt(o.id)+'</div></div><button class="btn sm" data-act="crew" data-id="'+esc(o.id)+'">Personal y caras</button></li>').join("")+'</ul>':'<p class="empty">No tienes obras asignadas. Pídele al administrador que te asigne tus obras.</p>')+'</div>';
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Obras</h2><button class="btn primary" data-act="obra-new">Nueva obra</button></div>'+
     '<p class="hint">Para cada obra guarda la ubicación. El radio es de 100 m para todas: si alguien checa más lejos, su checada queda marcada.</p>'+
     (l.length?'<ul class="list">'+l.map(o=>'<li class="'+(o.activa?"":"off")+'"><div class="grow"><b>'+esc(o.nombre)+'</b><div class="sub">'+(o.lat||o.lng?'<a href="https://maps.google.com/?q='+o.lat+','+o.lng+'" target="_blank" rel="noopener">Ver en el mapa</a> · radio '+o.radio+' m':'<span style="color:var(--warn)">Sin ubicación</span>')+(o.activa?"":" · desactivada")+'</div><div class="sub">'+crewTxt(o.id)+'</div></div><button class="btn sm" data-act="crew" data-id="'+esc(o.id)+'">Personal y caras</button><button class="btn sm" data-act="obra-edit" data-id="'+esc(o.id)+'">Editar</button></li>').join("")+'</ul>':'<p class="empty">Todavía no hay obras.</p>')+'</div>';
