@@ -141,8 +141,6 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 </head>
 <body>
 <div id="app"><div class="loading">Cargando</div></div>
-<input type="file" id="cam" accept="image/*" capture="user" hidden>
-<input type="file" id="ref-in" accept="image/*" capture="environment" hidden>
 <div class="modal" id="modal" hidden><div class="mbox" id="mbox"></div></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -505,6 +503,9 @@ function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=P
 /* de las 3 de la tarde en adelante toda checada es salida; antes, solo si ya checó entrada ese mismo día */
 function tocaSalidaDe(u){const now=new Date();if(now.getHours()>=15)return true;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(now))}
 function tocaSalida(){return tocaSalidaDe(S.ultima)}
+/* el navegador no deja usar la cámara dentro de la app */
+function sinCamara(){const fully=/FullyKiosk|Fully/i.test(navigator.userAgent)||typeof window.fully!=="undefined";
+  openModal('<h2>No se puede abrir la cámara</h2><p>'+(fully?'Fully Kiosk no tiene permiso para la cámara. Sal con el PIN, abre el menú desde la orilla izquierda > Settings > Web Content Settings y enciende Enable Webcam Access. Luego revisa en Ajustes > Aplicaciones > Fully Kiosk Browser > Permisos que la cámara esté permitida y toca Reload.':'Este navegador no deja usar la cámara. Abre el checador en Chrome y dale permiso de cámara.')+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>')}
 function entroHoy(){const u=S.ultima;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(new Date()))}
 function personalDe(oid){return S.personal.filter(p=>(p.obras||[]).includes(oid)).sort((a,b)=>String(a.nombre).localeCompare(b.nombre))}
 
@@ -1003,7 +1004,7 @@ const A={
   checar:t=>{if(S.sending)return;if(!S.obraSel){toast("Primero elige la obra.");const s=$("#obra");if(s)s.focus();return}
     if(!gpsOk()){gpsStart();A["gps-ayuda"]();return}
     const per=t&&t.dataset&&t.dataset.act==="checar-p"?t.dataset.id:"";
-    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){S.personaCheck=per;const c=$("#cam");c.setAttribute("capture",per?"environment":"user");c.value="";c.click();return}
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){sinCamara();return}
     const p=per?S.personal.find(x=>x.id===per):null;
     camaraViva(!!per,p?p.nombre:"").then(r=>{if(!r)return;if(r.error){openModal('<h2>Cámara</h2><p>'+esc(r.error)+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>');return}
       S.personaCheck=per;checar(r.file,r.vivo)})},
@@ -1042,8 +1043,8 @@ const A={
     try{const r=await api("borrarObra",t.dataset.id);S.obras=r.obras;closeModal();render();toast(r.desactivada?"La obra ya tenía checadas, así que se desactivó.":"Obra borrada.")}catch(e){t.disabled=false;toast(e.message)}},
   "user-new":()=>userModal(null),
   "ref-elegir":t=>{const uid=t.dataset.id,extra=t.dataset.extra==="1";
-    /* solo fotos tomadas en el momento: si el navegador no deja usar la cámara dentro de la app, se abre la cámara del aparato (nunca la galería) */
-    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){const i=$("#ref-in");i.dataset.id=uid;i.dataset.extra=extra?"1":"";i.value="";i.click();return}
+    /* solo fotos tomadas en el momento con la cámara de la app; nunca se abre la galería ni otra app */
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){sinCamara();return}
     const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";
     camaraViva(true,nom).then(r=>{if(!r)return;if(r.error){const m=$("#ref-msg");if(m)m.textContent=r.error;else toast(r.error);return}procesarRef(r.file,uid,extra)})},
   "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
@@ -1164,8 +1165,6 @@ document.addEventListener("submit",async e=>{
     TOKEN=r.token;try{localStorage.setItem(TK,TOKEN)}catch(x){}S.setup=false;S.busy=false;S.screen="loading";render();try{S.cola=await colaTodo()}catch(x){S.cola=[]}await cargarInicio()}
   catch(x){S.busy=false;S.err=x.message;render()}
 });
-$("#cam").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)checar(f)});
-$("#ref-in").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];const uid=e.target.dataset.id,extra=e.target.dataset.extra==="1";if(!f||!uid)return;procesarRef(f,uid,extra)});
 /* foto de cara de una persona: revisa que haya una sola cara y la guarda como principal o extra */
 async function procesarRef(f,uid,extra){
   const msg=$("#ref-msg");const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";const say=m=>{if(msg)msg.textContent=(nom?nom+": ":"")+m};
