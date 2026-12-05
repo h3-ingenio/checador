@@ -975,7 +975,7 @@ function usuariosHtml(){
   const rk={admin:0,supervisor:1,trabajador:2,base:3};const l=S.usuarios.filter(u=>u.rol!=="personal").slice().sort((a,b)=>rk[a.rol]-rk[b.rol]||String(a.nombre).localeCompare(b.nombre));
   return '<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">Usuarios</h2><button class="btn primary" data-act="user-new">Nuevo usuario</button></div>'+
     '<p class="hint">Aquí van solo las personas que entran a la app. El personal de obra no necesita usuario: se agrega en Obras, con "Personal y caras", y su supervisor lo checa con foto. Un trabajador con usuario puede checar a todo el personal de la obra con foto y ve sus propias checadas, pero no ve reportes. Un supervisor además ve la asistencia y el reporte de todos. El administrador también da de alta obras y usuarios.</p>'+
-    '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.rol==="base"?" de "+esc((S.obras.find(o=>o.id===(u.obras||[])[0])||{}).nombre||"?"):"")+(u.activo?"":" · desactivado")+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
+    '<ul class="list">'+l.map(u=>'<li class="'+(u.activo?"":"off")+'"><div class="grow"><b>'+esc(u.nombre)+'</b><div class="sub">'+esc(u.usuario)+' · '+esc(ROL[u.rol]||u.rol)+(u.rol==="base"?" de "+esc((S.obras.find(o=>o.id===(u.obras||[])[0])||{}).nombre||"?"):(u.rol==="trabajador"||u.rol==="supervisor")?" · "+esc((u.obras||[]).length?(u.obras||[]).map(id=>(S.obras.find(o=>o.id===id)||{}).nombre||"?").join(", "):"todas las obras"):"")+(u.activo?"":" · desactivado")+'</div></div><button class="btn sm" data-act="user-edit" data-id="'+esc(u.id)+'">Editar</button></li>').join("")+'</ul></div>';
 }
 function userModal(u,obraId){
   const v=u||{rol:"trabajador",activo:true};
@@ -985,6 +985,9 @@ function userModal(u,obraId){
     '<label class="f">'+(u?"Contraseña nueva (déjala vacía para no cambiarla)":"Contraseña")+'<input class="inp" name="clave" type="text" autocomplete="new-password" placeholder="mínimo 4 caracteres"></label>'+
     '<label class="f">Rol<select class="sel" name="rol">'+["trabajador","supervisor","admin","base"].map(r=>'<option value="'+r+'"'+(v.rol===r?" selected":"")+'>'+({trabajador:"Trabajador: checa al personal de la obra y a sí mismo",supervisor:"Supervisor: además ve la asistencia y el reporte",admin:"Administrador: además maneja obras y usuarios",base:"Base fija: tablet en la entrada de una obra"})[r]+'</option>').join("")+'</select></label>'+
     '<label class="f" id="uf-obra"'+(v.rol==="base"?"":" hidden")+'>Obra donde va a estar la base fija<select class="sel" name="obraBase"><option value="">Elige la obra</option>'+S.obras.filter(o=>o.activa).map(o=>'<option value="'+esc(o.id)+'"'+((v.obras||[])[0]===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select><span class="hint" style="margin:4px 0 0">En la tablet entras con este usuario y se queda en modo base: cada trabajador checa solo con su cara. No ve reportes ni nómina.</span></label>'+
+    '<div class="f" id="uf-obras"'+(v.rol==="trabajador"||v.rol==="supervisor"?"":" hidden")+'><span>Obras asignadas</span><div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">'+
+      S.obras.filter(o=>o.activa||(v.obras||[]).includes(o.id)).map(o=>'<label class="row" style="font-size:15px"><input type="checkbox" name="obras" value="'+esc(o.id)+'"'+(v.rol!=="base"&&(v.obras||[]).includes(o.id)?" checked":"")+'> '+esc(o.nombre)+'</label>').join("")+
+      '</div><span class="hint" style="margin:4px 0 0">Solo puede checar en estas obras, y si es supervisor solo ve la asistencia, el reporte y las revisiones de ellas. Si no marcas ninguna, puede en todas.</span></div>'+
     (u?'<label class="row" style="font-size:14px"><input type="checkbox" name="activo"'+(v.activo?" checked":"")+'> Activo (si lo desmarcas, ya no puede entrar)</label>':"")+
     '</form>'+(u&&u.rol!=="base"?'<ul class="list crew" style="margin-top:12px"><li><span class="crew-img" id="ref-img-'+esc(u.id)+'">'+((S.refCache||{})[u.id]?'<img src="'+esc(S.refCache[u.id])+'" alt="">':'<span class="ph"></span>')+'</span><div class="grow"><b>Foto de cara</b><div class="sub" id="ref-st-'+esc(u.id)+'">'+refSt(u)+'</div></div><span id="ref-bt-'+esc(u.id)+'">'+refBt(u)+'</span></li></ul><p class="hint" id="ref-msg" style="margin:6px 0 0">Con esta foto se revisa su cara cada vez que checa con su usuario.</p>':
       '<p class="hint" style="margin-top:12px">'+(u?"La base fija no lleva foto: reconoce al personal de su obra.":"Después de crear el usuario, ábrelo con Editar para subir su foto de cara. Al personal de obra sin usuario se le carga en Obras, con \"Personal y caras\".")+'</p>')+
@@ -1131,6 +1134,7 @@ const A={
   "user-save":async t=>{const f=new FormData($("#user-form"));const err=$("#uf-err");
     const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),usuario:String(f.get("usuario")||"").trim().toLowerCase(),clave:String(f.get("clave")||""),rol:String(f.get("rol")||"trabajador"),activo:t.dataset.id?!!f.get("activo"):true,obraId:t.dataset.obra||""};
     if(p.rol==="base"){p.obraId=String(f.get("obraBase")||"");if(!p.obraId){err.textContent="Elige la obra donde va a estar la base fija.";return}}
+    else if(p.rol!=="admin")p.obras=f.getAll("obras").map(String);
     if(!p.nombre||!p.usuario){err.textContent="Escribe el nombre y el usuario.";return}
     if(!/^[a-z0-9._-]{3,30}$/.test(p.usuario)){err.textContent="El usuario debe tener de 3 a 30 letras sin acentos, números, punto o guion.";return}
     if((!p.id||p.clave)&&p.clave.length<4){err.textContent="La contraseña debe tener al menos 4 caracteres.";return}
@@ -1142,7 +1146,7 @@ document.addEventListener("click",e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const f=A[t.dataset.act];if(f){e.preventDefault();if(t.closest("#menu"))menu.hidden=true;f(t,e)}
 });
 document.addEventListener("change",e=>{const t=e.target;
-  if(t.name==="rol"&&t.closest("#user-form")){const o=$("#uf-obra");if(o)o.hidden=t.value!=="base"}
+  if(t.name==="rol"&&t.closest("#user-form")){const o=$("#uf-obra");if(o)o.hidden=t.value!=="base";const os=$("#uf-obras");if(os)os.hidden=!(t.value==="trabajador"||t.value==="supervisor")}
   if(t.id==="obra"){S.obraSel=t.value;S.obraFija=true;const g=$("#gps");if(g)g.outerHTML=gpsHtml()}
   if(t.id==="dia"&&t.value){S.dia=t.value;S.diaRows=null;render()}
   if(t.id==="n-obra"){S.nObra=t.value;render()}
