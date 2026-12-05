@@ -373,11 +373,18 @@ function caraTag(r,pref){if(!r||!r.cara||r.cara==="ok"||r.cara==="sinref"||r.car
 const dist0=(a,b,c,d)=>dist(a,b,c,d);
 const uidLargo=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
 const fmtTs=s=>{const d=new Date(s);return isNaN(d)?"":fmtD(iso(d))+" "+pad(d.getHours())+":"+pad(d.getMinutes())};
-function colaDb(){return new Promise((res,rej)=>{const r=indexedDB.open("checador-h3",1);r.onupgradeneeded=()=>r.result.createObjectStore("cola",{keyPath:"cid"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+/* fila de checadas pendientes: se guarda en IndexedDB; si en algún navegador (como Fully Kiosk) no responde, se usa localStorage */
+let COLA_LS=false;
+function colaDb(){if(!window.indexedDB)return Promise.reject(new Error("sin IndexedDB"));
+  return Promise.race([new Promise((res,rej)=>{const r=indexedDB.open("checador-h3",1);r.onupgradeneeded=()=>r.result.createObjectStore("cola",{keyPath:"cid"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error("bloqueada"))}),
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error("no respondió en 4 s")),4000))])}
 async function colaTx(mode,fn){const db=await colaDb();return new Promise((res,rej)=>{const tx=db.transaction("cola",mode);const st=tx.objectStore("cola");const out=fn(st);tx.oncomplete=()=>{db.close();res(out&&out.result!==undefined?out.result:undefined)};tx.onerror=()=>{db.close();rej(tx.error)}})}
-const colaPut=q=>colaTx("readwrite",st=>st.put(q));
-const colaDel=cid=>colaTx("readwrite",st=>st.delete(cid));
-const colaTodo=async()=>((await colaTx("readonly",st=>st.getAll()))||[]).filter(q=>!TOKEN||!S.me||(q.by||q.userId)===S.me.id).sort((a,b)=>a.ts-b.ts);
+function lsCola(){try{return JSON.parse(localStorage.getItem("checador-h3-cola")||"{}")||{}}catch(e){return {}}}
+function lsGuardar(m){localStorage.setItem("checador-h3-cola",JSON.stringify(m))}
+async function colaOp(idb,ls){if(!COLA_LS){try{return await idb()}catch(e){COLA_LS=true;setTimeout(()=>reportarError("cola","IndexedDB no disponible, se usa localStorage: "+((e&&e.message)||e)),0)}}return ls()}
+const colaPut=q=>colaOp(()=>colaTx("readwrite",st=>st.put(q)),()=>{const m=lsCola();m[q.cid]=q;lsGuardar(m)});
+const colaDel=cid=>colaOp(()=>colaTx("readwrite",st=>st.delete(cid)),()=>{const m=lsCola();delete m[cid];lsGuardar(m)});
+const colaTodo=async()=>((await colaOp(()=>colaTx("readonly",st=>st.getAll()),()=>Object.values(lsCola())))||[]).filter(q=>!TOKEN||!S.me||(q.by||q.userId)===S.me.id).sort((a,b)=>a.ts-b.ts);
 /* sube la fila: hasta 3 a la vez, nunca dos de la misma persona juntas (para que entrada y salida queden en orden),
    y sigue con las que se vayan agregando mientras sube */
 async function subirCola(){
