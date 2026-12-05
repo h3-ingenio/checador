@@ -796,7 +796,7 @@ function crewModal(oid){
   sig();sig();sig();
 }
 function refSt(u){return (u.rol==="personal"?"":esc(ROL[u.rol]||u.rol)+' · ')+(u.tieneRef?'con foto de cara'+(u.extras?' y '+u.extras+' extra':''):'<span style="color:var(--warn)">sin foto de cara</span>')}
-function refBt(u){return '<button class="btn sm" data-act="ref-elegir" data-id="'+esc(u.id)+'">'+(u.tieneRef?"Cambiar foto":"Subir foto")+'</button>'+(u.tieneRef?' <button class="btn sm" data-act="ref-elegir" data-extra="1" data-id="'+esc(u.id)+'" title="Otra foto de la misma persona: con casco, gorra o lentes">Otra foto</button> <button class="btn sm" data-act="ref-quitar" data-id="'+esc(u.id)+'">Quitar</button>':"")}
+function refBt(u){return '<button class="btn sm" data-act="ref-elegir" data-id="'+esc(u.id)+'">'+(u.tieneRef?"Cambiar foto":"Tomar foto")+'</button> <button class="btn sm" data-act="ref-galeria" data-id="'+esc(u.id)+'" title="Usar una foto que ya está guardada. En la tablet con Fully en modo quiosco no se puede.">Galería</button>'+(u.tieneRef?' <button class="btn sm" data-act="ref-elegir" data-extra="1" data-id="'+esc(u.id)+'" title="Otra foto de la misma persona: con casco, gorra o lentes">Otra foto</button> <button class="btn sm" data-act="ref-quitar" data-id="'+esc(u.id)+'">Quitar</button>':"")}
 function refPintar(uid){const u=S.usuarios.find(x=>x.id===uid);if(!u)return;const st=$("#ref-st-"+uid),bt=$("#ref-bt-"+uid),im=$("#ref-img-"+uid);if(st)st.innerHTML=refSt(u);if(bt)bt.innerHTML=refBt(u);if(im)im.innerHTML=S.refCache&&S.refCache[uid]?'<img src="'+esc(S.refCache[uid])+'" alt="">':'<span class="ph"></span>'}
 function personaModal(p,oid){
   openModal('<h2>'+(p?"Editar persona":"Agregar persona")+'</h2><form id="persona-form" autocomplete="off">'+
@@ -1041,7 +1041,11 @@ const A={
   "obra-del":async t=>{if(!confirm("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
     try{const r=await api("borrarObra",t.dataset.id);S.obras=r.obras;closeModal();render();toast(r.desactivada?"La obra ya tenía checadas, así que se desactivó.":"Obra borrada.")}catch(e){t.disabled=false;toast(e.message)}},
   "user-new":()=>userModal(null),
-  "ref-elegir":t=>{const i=$("#ref-in");i.dataset.id=t.dataset.id;i.dataset.extra=t.dataset.extra||"";i.value="";i.click()},
+  "ref-elegir":t=>{const uid=t.dataset.id,extra=t.dataset.extra==="1";
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){A["ref-galeria"](t);return}
+    const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";
+    camaraViva(true,nom).then(r=>{if(!r)return;if(r.error){const m=$("#ref-msg");if(m)m.textContent=r.error;else toast(r.error);return}procesarRef(r.file,uid,extra)})},
+  "ref-galeria":t=>{const i=$("#ref-in");i.dataset.id=t.dataset.id;i.dataset.extra=t.dataset.extra||"";i.value="";i.click()},
   "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
     try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "av-guardar":async t=>{const f=new FormData($("#av-form"));const m=$("#av-msg");t.disabled=true;m.textContent="Guardando";
@@ -1161,7 +1165,9 @@ document.addEventListener("submit",async e=>{
   catch(x){S.busy=false;S.err=x.message;render()}
 });
 $("#cam").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)checar(f)});
-$("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];const uid=e.target.dataset.id,extra=e.target.dataset.extra==="1";if(!f||!uid)return;
+$("#ref-in").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];const uid=e.target.dataset.id,extra=e.target.dataset.extra==="1";if(!f||!uid)return;procesarRef(f,uid,extra)});
+/* foto de cara de una persona: revisa que haya una sola cara y la guarda como principal o extra */
+async function procesarRef(f,uid,extra){
   const msg=$("#ref-msg");const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";const say=m=>{if(msg)msg.textContent=(nom?nom+": ":"")+m};
   try{say("Buscando la cara en la foto");const im=await loadImg(f);const full=scaleTo(im,800,0.8);const r=await conTiempo(faDesc(await imgDe(full)),40000);
     if(!r){say("No encontré una cara en esa foto. Usa otra de frente y con buena luz.");return}
@@ -1172,7 +1178,7 @@ $("#ref-in").addEventListener("change",async e=>{const f=e.target.files&&e.targe
       say("Guardando");S.usuarios=await api("guardarFotoRef",{userId:uid,foto:full.split(",")[1],desc:dd,extra:true});refPintar(uid);refrescarPersonal();say("Foto extra guardada. Con más fotos la reconoce mejor.");render();return}
     say("Guardando");S.usuarios=await api("guardarFotoRef",{userId:uid,foto:full.split(",")[1],desc:dd});if(S.me&&uid===S.me.id){S.me.refDesc=dd;S.me.refExtra=[];S.me.tieneRef=true}
     S.refCache=S.refCache||{};S.refCache[uid]=full;refPintar(uid);refrescarPersonal();say("Foto guardada. Desde ahora su cara se revisa al checar.");render()}
-  catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}});
+  catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}}
 /* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
 function precargarCaras(){if(S.me&&(refsDe(S.me).length||S.personal.some(p=>refsDe(p).length))&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
 /* base fija: cada 10 minutos baja otra vez el personal y sus fotos, por si hubo cambios */
