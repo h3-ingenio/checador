@@ -505,6 +505,7 @@ function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=P
 /* de las 3 de la tarde en adelante toda checada es salida; antes, solo si ya checó entrada ese mismo día */
 function tocaSalidaDe(u){const now=new Date();if(now.getHours()>=15)return true;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(now))}
 function tocaSalida(){return tocaSalidaDe(S.ultima)}
+function entroHoy(){const u=S.ultima;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(new Date()))}
 function personalDe(oid){return S.personal.filter(p=>(p.obras||[]).includes(oid)).sort((a,b)=>String(a.nombre).localeCompare(b.nombre))}
 
 /* ---------- foto ---------- */
@@ -586,7 +587,7 @@ function checarHtml(){
       '<div style="margin-top:16px"><button class="btn primary" data-act="done-ok" style="width:100%;padding:13px">Listo</button></div></div>'+misHoyHtml()}
   const activas=S.obras.filter(o=>o.activa);
   let h='<div class="card"><div class="clock"><div class="t" id="clk">'+pad(now.getHours())+":"+pad(now.getMinutes())+'</div><div class="d">'+fmtLargo(now)+'</div></div>'+
-    '<div class="estado">'+(toca?'Entraste a las <b>'+esc(S.ultima.hora)+'</b> en '+esc(S.ultima.obra)+(S.ultima.fecha!==iso(now)?" ("+fmtD(S.ultima.fecha)+")":"")+'. Te toca checar la salida.':S.mias.length?"Te toca checar la entrada.":"Todavía no has checado hoy.")+'</div>';
+    '<div class="estado">'+(toca?(entroHoy()?'Entraste a las <b>'+esc(S.ultima.hora)+'</b> en '+esc(S.ultima.obra)+'. Te toca checar la salida.':'Ya son más de las 3 de la tarde: lo que cheques ahora cuenta como salida.'):S.mias.length?"Te toca checar la entrada.":"Todavía no has checado hoy.")+'</div>';
   if(!activas.length)return h+'<p class="empty">Todavía no hay obras dadas de alta. '+(isAdmin()?'Agrégalas en la pestaña Obras.':'Avísale al administrador.')+'</p></div>';
   return checarEquipoHtml(h,activas,toca);
   h+='<label class="f" style="margin-bottom:12px">Obra<select class="sel" id="obra" data-act-change="obra"><option value="">Elige la obra</option>'+activas.map(o=>'<option value="'+esc(o.id)+'"'+(S.obraSel===o.id?" selected":"")+'>'+esc(o.nombre)+'</option>').join("")+'</select></label>'+
@@ -605,7 +606,7 @@ function checarEquipoHtml(h,activas,toca){
       fijoBt+'<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la cara de la persona. La app toma la foto sola, reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
       const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
       return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><span class="tag '+(t?"in":"out")+'">'+(t?"Le toca salida":"Le toca entrada")+'</span></li>'}).join("")+'</ul>'}
-  h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?"Entraste a las "+esc(S.ultima.hora)+".":"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
+  h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?(entroHoy()?"Entraste a las "+esc(S.ultima.hora)+".":"Después de las 3 cuenta como salida."):"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
   return h+misHoyHtml();
 }
 function misHoyHtml(){
