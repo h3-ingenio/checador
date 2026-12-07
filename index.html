@@ -108,7 +108,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .mbox .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .mbox form{display:flex;flex-direction:column;gap:12px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}.cmp figure[hidden]{display:none}.cmp:has(figure[hidden]){grid-template-columns:1fr}
-.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.nom td.d.f{color:var(--bad)}.nom td.d.k{color:#2f5d9e}.nom td.d[data-act]{cursor:pointer}.nom td.d[data-act]:hover{background:#f4f1f2}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.viva{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column}.viva video{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}.viva video.esp{transform:scaleX(-1)}
+.equipo li{gap:10px}.equipo .btn{min-width:104px;padding:11px 14px}.nom td.d{text-align:center;font-weight:700;min-width:44px}.nom td.d.m{color:var(--warn)}.preg{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}.preg-box{background:#fff;border-radius:16px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}.preg-box p{margin:0 0 16px;font-size:16px;line-height:1.4}.nom td.d.f{color:var(--bad)}.nom td.d.k{color:#2f5d9e}.nom td.d[data-act]{cursor:pointer}.nom td.d[data-act]:hover{background:#f4f1f2}.nom th.d{text-align:center}.nom td.obs{white-space:normal;min-width:160px;font-size:13px;color:var(--muted)}.nom .link{font:inherit;font-weight:600}.viva{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column}.viva video{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}.viva video.esp{transform:scaleX(-1)}
 .viva .ovalo{position:absolute;left:50%;top:42%;width:62vmin;height:80vmin;transform:translate(-50%,-50%);border:4px solid rgba(255,255,255,.75);border-radius:50%;pointer-events:none;transition:border-color .2s}.viva .ovalo.ok{border-color:#3ddc84}
 .viva .pie{background:#111;color:#fff;padding:16px 18px calc(16px + env(safe-area-inset-bottom));text-align:center}.viva .ins{font-size:21px;font-weight:700;margin:0 0 6px}.viva .sub{font-size:14px;opacity:.75;margin:0 0 12px;min-height:18px}
 .viva .pasos{display:flex;gap:8px;justify-content:center;margin:0 0 14px}.viva .pasos i{width:34px;height:6px;border-radius:3px;background:#444}.viva .pasos i.ok{background:#3ddc84}
@@ -506,6 +506,10 @@ function gpsOk(){return !!(S.pos&&Date.now()-S.pos.at<120000&&S.pos.precision<=P
 /* de las 3 de la tarde en adelante toda checada es salida; antes, solo si ya checó entrada ese mismo día */
 function tocaSalidaDe(u){const now=new Date();if(now.getHours()>=15)return true;return !!(u&&u.tipo==="entrada"&&String(u.fecha||"").slice(0,10)===iso(now))}
 function tocaSalida(){return tocaSalidaDe(S.ultima)}
+/* pregunta de sí o no dentro de la app; la del navegador (confirm) no aparece en Fully Kiosk */
+function pregunta(msg,si){return new Promise(res=>{const d=document.createElement("div");d.className="preg";
+  d.innerHTML='<div class="preg-box" role="dialog" aria-modal="true"><p>'+esc(msg)+'</p><div class="acts"><button class="btn" data-v="0">Cancelar</button><button class="btn primary" data-v="1">'+esc(si||"Sí")+'</button></div></div>';
+  d.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;e.stopPropagation();d.remove();res(b.dataset.v==="1")});document.body.appendChild(d);d.querySelector('[data-v="1"]').focus()})}
 /* el navegador no deja usar la cámara dentro de la app */
 function sinCamara(){const fully=/FullyKiosk|Fully/i.test(navigator.userAgent)||typeof window.fully!=="undefined";
   openModal('<h2>No se puede abrir la cámara</h2><p>'+(fully?'Fully Kiosk no tiene permiso para la cámara. Sal con el PIN, abre el menú desde la orilla izquierda > Settings > Web Content Settings y enciende Enable Webcam Access. Luego revisa en Ajustes > Aplicaciones > Fully Kiosk Browser > Permisos que la cámara esté permitida y toca Reload.':'Este navegador no deja usar la cámara. Abre el checador en Chrome y dale permiso de cámara.')+'</p><div class="acts"><button class="btn primary" data-act="close">Entendido</button></div>')}
@@ -608,7 +612,7 @@ function checarEquipoHtml(h,activas,toca){
   else{const env=S.sending&&S.sending!=="yo";const sinFoto=ps.filter(p=>!p.tieneRef).length;
     h+='<button class="btn primary" data-act="checar-cara" style="width:100%;margin-top:14px;padding:18px;font-size:19px"'+(S.sending?" disabled":"")+'>'+(env?'<span class="spin"></span> '+esc(S.sendMsg||"Enviando"):"Checar a una persona")+'</button>'+
       fijoBt+'<p class="hint" style="margin:8px 0 6px">Apunta la cámara a la cara de la persona. La app toma la foto sola, reconoce quién es y si le toca entrada o salida.'+(sinFoto?' <span style="color:var(--warn)">'+sinFoto+(sinFoto===1?" persona no tiene":" personas no tienen")+' foto de cara y no se pueden reconocer.</span>':"")+'</p><ul class="list equipo">'+ps.map(p=>{const t=tocaSalidaDe(p.ultima);const u=p.ultima;
-      const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
+      const st=u&&u.fecha===iso(new Date())?(u.tipo==="salida"?"Salió "+esc(u.hora):"Entró "+esc(u.hora)):t&&u&&u.tipo==="entrada"?"Entró "+esc(u.hora)+" el "+fmtD(u.fecha):"Sin checar hoy";
       return '<li><div class="grow"><b>'+esc(p.nombre)+'</b><div class="sub">'+st+(p.tieneRef?"":' · <span style="color:var(--warn)">sin foto de cara</span>')+'</div></div><span class="tag '+(t?"in":"out")+'">'+(t?"Le toca salida":"Le toca entrada")+'</span></li>'}).join("")+'</ul>'}
   h+='<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px" class="row"><span class="hint" style="margin:0;flex:1">'+(toca?(entroHoy()?"Entraste a las "+esc(S.ultima.hora)+".":"Después de las 3 cuenta como salida."):"Tu propia asistencia")+'</span><button class="btn sm" data-act="checar"'+(S.sending?" disabled":"")+'>'+(S.sending==="yo"?'<span class="spin"></span> Enviando':toca?"Checar mi salida":"Checar mi entrada")+'</button></div></div>';
   return h+misHoyHtml();
@@ -1002,9 +1006,9 @@ function userModal(u,obraId){
 /* ---------- acciones ---------- */
 const A={
   close:closeModal,
-  "cola-descartar":async t=>{if(!confirm("¿Descartar esta checada? Ya no se va a subir."))return;const cid=t.dataset.id;await colaDel(cid);S.cola=S.cola.filter(q=>q.cid!==cid);S.mias=S.mias.filter(r=>r.cid!==cid);render()},
+  "cola-descartar":async t=>{if(!await pregunta("¿Descartar esta checada? Ya no se va a subir."))return;const cid=t.dataset.id;await colaDel(cid);S.cola=S.cola.filter(q=>q.cid!==cid);S.mias=S.mias.filter(r=>r.cid!==cid);render()},
   menu:()=>{const m=$("#menu");m.hidden=!m.hidden},
-  salir:async()=>{if(S.cola.length&&!confirm("Tienes checadas sin subir. Si sales, se van a subir hasta que vuelvas a entrar con tu usuario en este celular. ¿Salir de todos modos?"))return;const t=TOKEN;salir();try{await rawApi("logout",t)}catch(e){}},
+  salir:async()=>{if(S.cola.length&&!await pregunta("Tienes checadas sin subir. Si sales, se van a subir hasta que vuelvas a entrar con tu usuario en este celular. ¿Salir de todos modos?"))return;const t=TOKEN;salir();try{await rawApi("logout",t)}catch(e){}},
   clave:()=>{openModal('<h2>Cambiar contraseña</h2><form id="pw-form"><label class="f">Contraseña actual<input class="inp" type="password" name="a" autocomplete="current-password"></label><label class="f">Contraseña nueva<input class="inp" type="password" name="n" autocomplete="new-password"></label></form><p class="err" id="pw-err"></p><div class="acts"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clave-save">Guardar</button></div>')},
   "clave-save":async t=>{const f=new FormData($("#pw-form"));const n=String(f.get("n")||"");if(n.length<4){$("#pw-err").textContent="La nueva debe tener al menos 4 caracteres.";return}
     t.disabled=true;try{await api("cambiarClave",String(f.get("a")||""),n);closeModal();toast("Contraseña cambiada.")}catch(e){t.disabled=false;$("#pw-err").textContent=e.message}},
@@ -1047,7 +1051,7 @@ const A={
     const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),lat:c?c.lat:"",lng:c?c.lng:"",radio:100,activa:t.dataset.id?!!f.get("activa"):true,entrada:String(f.get("entrada")||"").slice(0,5),tolerancia:Number(f.get("tolerancia")||0)};
     if(!p.nombre){err.textContent="Escribe el nombre.";return}
     t.disabled=true;err.textContent="Guardando";try{S.obras=await api("guardarObra",p);closeModal();render();toast("Obra guardada.")}catch(e){t.disabled=false;err.textContent=e.message}},
-  "obra-del":async t=>{if(!confirm("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
+  "obra-del":async t=>{if(!await pregunta("¿Borrar esta obra? Si ya tiene checadas, solo se desactiva."))return;t.disabled=true;
     try{const r=await api("borrarObra",t.dataset.id);S.obras=r.obras;closeModal();render();toast(r.desactivada?"La obra ya tenía checadas, así que se desactivó.":"Obra borrada.")}catch(e){t.disabled=false;toast(e.message)}},
   "user-new":()=>userModal(null),
   "ref-elegir":t=>{const uid=t.dataset.id,extra=t.dataset.extra==="1";
@@ -1062,12 +1066,12 @@ const A={
   "av-probar":async t=>{t.disabled=true;const m=$("#av-msg");m.textContent="Mandando";try{await api("probarAviso");m.textContent="Listo, revisa tu correo."}catch(e){m.textContent=e.message}t.disabled=false},
   "mant-respaldo":async t=>{t.disabled=true;const m=$("#mant-msg");m.textContent="Copiando la hoja";try{S.mant=await api("respaldarAhora");S.bit=null;render();toast("Respaldo listo.")}catch(e){t.disabled=false;m.textContent=e.message}},
   "aws-probar":async t=>{t.disabled=true;const m=$("#aws-msg");m.textContent="Probando";try{await api("probarAws");m.innerHTML='<span class="tag ok">Conexión correcta</span>'}catch(e){m.textContent=e.message}t.disabled=false},
-  "aws-borrar":async()=>{if(!confirm("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
+  "aws-borrar":async()=>{if(!await pregunta("¿Quitar las llaves de Amazon? Las caras se van a revisar solo en el celular."))return;try{S.aws=await api("guardarAws",{borrar:true});render()}catch(e){toast(e.message)}},
   "user-edit":async t=>{const u=S.usuarios.find(x=>x.id===t.dataset.id);if(!u)return;userModal(u);
     if(u.tieneRef&&!(S.refCache||{})[u.id]){try{const d=await api("fotoRef",u.id);if(d){S.refCache=S.refCache||{};S.refCache[u.id]=d;const w=$("#ref-img-"+u.id);if(w)w.innerHTML='<img src="'+esc(d)+'" alt="">'}}catch(e){}}},
   crew:t=>crewModal(t.dataset.id),
   nsem:t=>{const v=+t.dataset.v;S.nDesde=v===0?lunes(iso(new Date())):addDays(S.nDesde,v);S.nRows=null;render()},
-  "cierre":async t=>{const c=t.dataset.v==="1";if(c&&!confirm("¿Cerrar la semana del "+fmtD(S.nDesde)+"? Ya no se van a poder corregir sus checadas hasta que la abras."))return;
+  "cierre":async t=>{const c=t.dataset.v==="1";if(c&&!await pregunta("¿Cerrar la semana del "+fmtD(S.nDesde)+"? Ya no se van a poder corregir sus checadas hasta que la abras."))return;
     t.disabled=true;try{S.cierres=await api("cerrarSemana",S.nDesde,c);render();toast(c?"Semana cerrada.":"Semana abierta.")}catch(e){t.disabled=false;toast(e.message)}},
   marca:t=>marcaModal(t.dataset.id,+t.dataset.i),
   "marca-save":async t=>{const f=new FormData($("#marca-form"));const err=$("#mk-err");t.disabled=true;err.textContent="Guardando";
@@ -1115,12 +1119,12 @@ const A={
       else{const h=String(f.get("n-"+tipo)||"");if(h){const base=x.e||x.s;p.nueva={userId:x.userId,fecha:x.fecha,hora:h,tipo,obraId:base.obraId};nada=false}}}
     if(nada){err.textContent="No cambiaste nada.";return}
     if(!p.motivo){err.textContent="Escribe el motivo de la corrección.";return}
-    if(p.borrar.length&&!confirm("¿Borrar "+(p.borrar.length>1?"la entrada y la salida":"esta checada")+" de "+x.nombre+"? Se borra también su foto y no se puede deshacer."))return;
+    if(p.borrar.length&&!await pregunta("¿Borrar "+(p.borrar.length>1?"la entrada y la salida":"esta checada")+" de "+x.nombre+"? Se borra también su foto y no se puede deshacer."))return;
     t.disabled=true;err.textContent="Guardando";
     try{await api("corregir",p);closeModal();S.rRows=null;S.diaRows=null;S.sinSal=null;render();toast("Corrección guardada.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "crew-nuevo":t=>personaModal(null,t.dataset.id),
   "rev":async t=>{const id=t.dataset.id,ok=t.dataset.v==="ok";const r=(S.pend||[]).find(x=>x.id===id);if(!r)return;
-    if(!ok&&!confirm("¿Seguro que no es "+r.nombre+"? Esta checada ya no va a contar en el reporte ni en la nómina."))return;
+    if(!ok&&!await pregunta("¿Seguro que no es "+r.nombre+"? Esta checada ya no va a contar en el reporte ni en la nómina."))return;
     const card=$("#pv-"+id);card&&card.querySelectorAll("button").forEach(b=>b.disabled=true);
     try{await api("revisar",id,ok);S.pend=S.pend.filter(x=>x.id!==id);S.rech=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast(ok?"Listo, quedó aprobada.":"Listo, ya no cuenta.")}
     catch(e){card&&card.querySelectorAll("button").forEach(b=>b.disabled=false);toast(e.message)}},
@@ -1134,7 +1138,7 @@ const A={
     t.disabled=true;err.textContent="Guardando";try{S.usuarios=await api("guardarPersona",p);closeModal();render();crewModal(oid);refrescarPersonal()}catch(e){t.disabled=false;err.textContent=e.message}},
   "crew-save":async t=>{const oid=t.dataset.id;const ids=[...document.querySelectorAll(".crew-ck")].filter(c=>c.checked).map(c=>c.value);t.disabled=true;
     try{S.usuarios=await api("asignarObra",oid,ids);closeModal();render();toast("Personal guardado.");refrescarPersonal()}catch(e){t.disabled=false;toast(e.message)}},
-  "ref-quitar":async t=>{const uid=t.dataset.id;const u=S.usuarios.find(x=>x.id===uid);if(!confirm("¿Quitar la foto de cara de "+(u?u.nombre:"esta persona")+"? Se borra y su cara ya no se revisa al checar."))return;
+  "ref-quitar":async t=>{const uid=t.dataset.id;const u=S.usuarios.find(x=>x.id===uid);if(!await pregunta("¿Quitar la foto de cara de "+(u?u.nombre:"esta persona")+"? Se borra y su cara ya no se revisa al checar."))return;
     const msg=$("#ref-msg");t.disabled=true;try{S.usuarios=await api("quitarFotoRef",uid);if(S.refCache)delete S.refCache[uid];if(S.me&&uid===S.me.id){S.me.refDesc=null;S.me.tieneRef=false}refPintar(uid);refrescarPersonal();if(msg)msg.textContent="Se quitó la foto de "+(u?u.nombre:"la persona")+".";render()}catch(e){t.disabled=false;toast(e.message)}},
   "user-save":async t=>{const f=new FormData($("#user-form"));const err=$("#uf-err");
     const p={id:t.dataset.id||"",nombre:String(f.get("nombre")||"").trim(),usuario:String(f.get("usuario")||"").trim().toLowerCase(),clave:String(f.get("clave")||""),rol:String(f.get("rol")||"trabajador"),activo:t.dataset.id?!!f.get("activo"):true,obraId:t.dataset.obra||""};
@@ -1158,7 +1162,7 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="per-mes"&&t.value&&S.per){S.per.mes=t.value;S.per.rows=null;render()}
   if(t.id==="n-desde"&&t.value){S.nDesde=lunes(t.value);S.nRows=null;render()}
   if(t.id==="bit-mes"&&t.value){S.bitMes=t.value;S.bit=null;render()}
-  if(t.id==="mant-meses"){const v=+t.value;if(v&&!confirm("¿Borrar las fotos de checadas con más de "+v+" meses? Se revisa cada madrugada."))t.value=String((S.mant||{}).fotosMeses||0);else api("guardarMant",{fotosMeses:v}).then(r=>{S.mant=r;S.bit=null;render();toast(v?"Listo. Las fotos de más de "+v+" meses se borran cada madrugada.":"Listo. Las fotos ya no se borran.")}).catch(e=>toast(e.message))}
+  if(t.id==="mant-meses")(async()=>{const v=+t.value;if(v&&!await pregunta("¿Borrar las fotos de checadas con más de "+v+" meses? Se revisa cada madrugada."))t.value=String((S.mant||{}).fotosMeses||0);else api("guardarMant",{fotosMeses:v}).then(r=>{S.mant=r;S.bit=null;render();toast(v?"Listo. Las fotos de más de "+v+" meses se borran cada madrugada.":"Listo. Las fotos ya no se borran.")}).catch(e=>toast(e.message))})()
   if((t.id==="r-desde"||t.id==="r-hasta")&&t.value){S[t.id==="r-desde"?"rDesde":"rHasta"]=t.value;if(S.rHasta<S.rDesde)S.rHasta=S.rDesde;S.rRows=null;render()}
 });
 document.addEventListener("submit",async e=>{
