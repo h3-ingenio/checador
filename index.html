@@ -305,7 +305,7 @@ function giro(lm){const p=lm.positions;const c=(a,b)=>{let x=0,y=0;for(let i=a;i
   const e1=c(36,41),e2=c(42,47),mx=(e1.x+e2.x)/2,d=Math.hypot(e2.x-e1.x,e2.y-e1.y)||1;return (p[30].x-mx)/d}
 function detectarViva(v,opts){return faceapi.detectSingleFace(v,opts).withFaceLandmarks(true)}
 /* auto: la cámara se queda prendida esperando a que alguien se pare enfrente (base fija sin tocar la pantalla) */
-function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto;return new Promise(async resolve=>{
+function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto,manual=!!cfg.manual;return new Promise(async resolve=>{
   const box=document.createElement("div");box.className="viva";
   box.innerHTML=(auto?'<div class="top"><b>H3</b><span>'+esc(cfg.titulo||"")+'</span><span class="clk"></span></div>':"")+'<video playsinline muted autoplay></video><div class="ovalo"></div><div class="pie"><p class="ins">Preparando la cámara</p><p class="sub"></p><div class="bts"><button class="btn" data-v="x">'+(auto?"Pausar":"Cancelar")+'</button><button class="btn" data-v="c">Cambiar cámara</button></div></div>';
   if(auto){const ck=box.querySelector(".clk");const tk=()=>{const d=new Date();ck.textContent=pad(d.getHours())+":"+pad(d.getMinutes())};tk();const iv=setInterval(()=>{if(!box.isConnected)clearInterval(iv);else tk()},5000)}
@@ -325,6 +325,8 @@ function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto;return ne
       try{await abrir()}catch(e){cerrar({error:"No se pudo abrir esa cámara."})}}});
   try{await abrir()}
   catch(e){cerrar({error:"No se pudo abrir la cámara. Dale permiso de cámara a esta página en los ajustes del navegador."});return}
+  /* modo a mano (registro de personas): el botón está desde el principio y la app nunca dispara sola */
+  if(manual)ponFoto();
   const msg=auto?"Párate frente a la cámara":otro?"Que "+(nombre?nombre.split(" ")[0]:"la persona")+" mire a la cámara":"Mira a la cámara";
   ins.textContent="Cargando la revisión de cara";
   try{await faLoad()}catch(e){if(auto){cerrar({error:"No se pudo cargar la revisión de cara. Revisa el internet de la tablet."});return}ins.textContent=msg;sub.textContent="Toca Tomar foto cuando la cara se vea bien.";ponFoto();return}
@@ -338,6 +340,7 @@ function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto;return ne
       else{sinCara=0;ov.classList.add("ok");
         if(r.detection.box.width<v.videoWidth*(auto?0.2:0.18)){bien=0;sub.textContent="Acércate un poco más"}
         else if(Math.abs(giro(r.landmarks))>0.3){bien=0;sub.textContent="Mira de frente a la cámara"}
+        else if(manual){sub.textContent="Se ve bien. Toca Tomar foto."}
         else{bien++;sub.textContent="No te muevas";if(bien>=4){ins.textContent="Listo";foto();return}}}}catch(e){}
     setTimeout(loop,90)};
   loop();
@@ -1051,7 +1054,7 @@ const A={
     /* solo fotos tomadas en el momento con la cámara de la app; nunca se abre la galería ni otra app */
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){sinCamara();return}
     const nom=(S.usuarios.find(x=>x.id===uid)||{}).nombre||"";
-    camaraViva(true,nom).then(r=>{if(!r)return;if(r.error){const m=$("#ref-msg");if(m)m.textContent=r.error;else toast(r.error);return}procesarRef(r.file,uid,extra)})},
+    camaraViva(true,nom,{manual:true}).then(r=>{if(!r)return;if(r.error){const m=$("#ref-msg");if(m)m.textContent=r.error;else toast(r.error);return}procesarRef(r.file,uid,extra)})},
   "aws-guardar":async t=>{const f=new FormData($("#aws-form"));const err=$("#aws-err");t.disabled=true;err.textContent="Guardando";
     try{S.aws=await api("guardarAws",{key:String(f.get("key")||"").trim(),secret:String(f.get("secret")||"").trim(),region:String(f.get("region")||"").trim()});err.textContent="";render();toast("Llaves guardadas. Ahora toca Probar conexión.")}catch(e){t.disabled=false;err.textContent=e.message}},
   "av-guardar":async t=>{const f=new FormData($("#av-form"));const m=$("#av-msg");t.disabled=true;m.textContent="Guardando";
