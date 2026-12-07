@@ -424,8 +424,11 @@ function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos
 window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
 window.addEventListener("unhandledrejection",e=>{const r=e&&e.reason;if(!r||r.net||/AUTH|sesión|Failed to fetch|NetworkError|abort/i.test(String(r.message||r)))return;reportarError("promesa",String(r.message||r)+(r.stack?" | "+String(r.stack).split("\n").slice(1,3).join(" "):""))});
 function colaInfo(){const l=S.cola||[];return {n:l.length,errores:l.filter(q=>q.error).length,vieja:l.length?Math.min(...l.map(q=>q.ts)):0}}
-function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base")return;const c=colaInfo();if(!c.n&&!avisarCola.n)return;
-  rawApi("colaAviso",TOKEN,Object.assign({aparato:aparatoId()},c)).then(()=>{avisarCola.n=c.n}).catch(()=>{})}
+/* lo último que se avisó se guarda en el aparato, para mandar el cero aunque la app se haya cerrado entre la subida y el aviso */
+function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base")return;const c=colaInfo();const K="checador-h3-cola-avisada";
+  if(avisarCola.n===undefined){let g=null;try{g=localStorage.getItem(K)}catch(e){}avisarCola.n=g===null?1:Number(g)||0}
+  if(!c.n&&!avisarCola.n)return;
+  rawApi("colaAviso",TOKEN,Object.assign({aparato:aparatoId()},c)).then(()=>{avisarCola.n=c.n;try{localStorage.setItem(K,String(c.n))}catch(e){}}).catch(()=>{})}
 setInterval(avisarCola,10*60000);
 function netbarHtml(){
   const pend=S.cola.filter(q=>!q.error).length,mal=S.cola.filter(q=>q.error);
@@ -462,7 +465,7 @@ async function cargarInicio(){
   if(S.screen!=="app"){S.screen="app";S.tab="checar"}
   if(!S.obraSel){let k="";try{k=localStorage.getItem(OK)||""}catch(e){}S.obraSel=k}
   render();gpsStart();precargarCaras();
-  if(S.cola.length)subirCola();
+  if(S.cola.length)subirCola();else setTimeout(avisarCola,3000);
   if(veTodo()&&!esBase()&&S.tab!=="revisar")cargarPend();
   if(veTodo()&&!esBase())cargarApar();
   if(esBase())basePing();
