@@ -663,8 +663,10 @@ function revisarHtml(){
 function rechHtml(){
   if(S.rech==null){cargarRech();return ""}
   if(!S.rech.length)return "";
-  return '<div class="card"><h2>Rechazadas</h2><p class="hint">Checadas marcadas como "No es" o "No cuenta" en los últimos 14 días. No cuentan en la nómina. Si fue un error, toca Deshacer.</p><ul class="list">'+
-    S.rech.map(r=>'<li><div class="grow"><b>'+esc(r.nombre)+'</b><div class="sub">'+fmtD(r.fecha)+' · '+esc(r.hora)+' · '+(r.tipo==="salida"?"salida":"entrada")+' · '+esc(r.obra)+'</div></div><button class="btn sm" data-act="rev-undo" data-id="'+esc(r.id)+'">Deshacer</button></li>').join("")+'</ul></div>'}
+  /* escondidas por defecto: si se ven abajo parece que la checada no se quitó */
+  if(!S.verRech)return '<div class="card row" style="gap:10px"><span class="hint" style="margin:0;flex:1">'+S.rech.length+(S.rech.length===1?' checada rechazada':' checadas rechazadas')+' en los últimos 14 días. Ya no cuentan en la nómina.</span><button class="btn sm" data-act="rech-ver">Ver rechazadas</button></div>';
+  return '<div class="card"><div class="row"><h2 style="margin:0;flex:1">Rechazadas</h2><button class="btn sm" data-act="rech-ver">Esconder</button></div><p class="hint">Checadas marcadas como "No es" o "No cuenta" en los últimos 14 días. Ya no cuentan en la nómina. Solo toca "Volver a contar" si fue un error.</p><ul class="list">'+
+    S.rech.map(r=>'<li><div class="grow"><b>'+esc(r.nombre)+'</b><div class="sub">'+fmtD(r.fecha)+' · '+esc(r.hora)+' · '+(r.tipo==="salida"?"salida":"entrada")+' · '+esc(r.obra)+'</div></div><button class="btn sm" data-act="rev-undo" data-id="'+esc(r.id)+'">Volver a contar</button></li>').join("")+'</ul></div>'}
 async function cargarRech(){if(cargarRech.busy)return;cargarRech.busy=true;try{S.rech=await api("rechazadas")}catch(e){S.rech=[]}cargarRech.busy=false;if(S.screen==="app"&&S.tab==="revisar")render()}
 async function pendFotos(){if(pendFotos.busy)return;pendFotos.busy=true;
   try{for(const r of (S.pend||[])){
@@ -1128,7 +1130,8 @@ const A={
     const card=$("#pv-"+id);card&&card.querySelectorAll("button").forEach(b=>b.disabled=true);
     try{await api("revisar",id,ok);S.pend=S.pend.filter(x=>x.id!==id);S.rech=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast(ok?"Listo, quedó aprobada.":"Listo, ya no cuenta.")}
     catch(e){card&&card.querySelectorAll("button").forEach(b=>b.disabled=false);toast(e.message)}},
-  "rev-undo":async t=>{t.disabled=true;try{await api("revisar",t.dataset.id,null);S.rech=null;S.pend=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast("Listo, la checada vuelve a contar.")}catch(e){t.disabled=false;toast(e.message)}},
+  "rech-ver":()=>{S.verRech=!S.verRech;render()},
+  "rev-undo":async t=>{const r=(S.rech||[]).find(x=>x.id===t.dataset.id);if(!await pregunta("¿Volver a contar la checada de "+(r?r.nombre+" del "+fmtD(r.fecha)+" a las "+r.hora:"esta persona")+"? Va a regresar a Revisar.","Volver a contar"))return;t.disabled=true;try{await api("revisar",t.dataset.id,null);S.rech=null;S.pend=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast("Listo, la checada vuelve a contar.")}catch(e){t.disabled=false;toast(e.message)}},
   "sinsal":t=>{const x=(S.sinSal||[])[+t.dataset.i];if(x){S.turnoEd=x;turnoModal(x)}},
   "persona-edit":t=>personaModal(S.usuarios.find(x=>x.id===t.dataset.id),t.dataset.obra),
   "persona-save":async t=>{const f=new FormData($("#persona-form"));const err=$("#pf-err");const oid=t.dataset.obra;
