@@ -418,17 +418,20 @@ async function subirUna(q){
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
 /* errores inesperados de la app: se mandan al servidor para que el admin reciba aviso */
-const APP_VER="2026-12-03b";
+const APP_VER="2026-12-07a";
 function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos=reportarError.vistos||{};if(reportarError.vistos[k]||Object.keys(reportarError.vistos).length>=8)return;reportarError.vistos[k]=1;
   rawApi("reportarError",TOKEN||"",{aparato:aparatoId(),donde:String(donde).slice(0,120),mensaje:String(msg).slice(0,500),version:APP_VER}).catch(()=>{})}catch(e){}}
 window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
 window.addEventListener("unhandledrejection",e=>{const r=e&&e.reason;if(!r||r.net||/AUTH|sesión|Failed to fetch|NetworkError|abort/i.test(String(r.message||r)))return;reportarError("promesa",String(r.message||r)+(r.stack?" | "+String(r.stack).split("\n").slice(1,3).join(" "):""))});
-function colaInfo(){const l=S.cola||[];return {n:l.length,errores:l.filter(q=>q.error).length,vieja:l.length?Math.min(...l.map(q=>q.ts)):0}}
+function colaInfo(){const l=S.cola||[];return {n:l.length,errores:l.filter(q=>q.error).length,vieja:l.length?Math.min(...l.map(q=>q.ts)):0,cids:l.map(q=>q.cid).filter(Boolean).slice(0,50)}}
 /* lo último que se avisó se guarda en el aparato, para mandar el cero aunque la app se haya cerrado entre la subida y el aviso */
-function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base")return;const c=colaInfo();const K="checador-h3-cola-avisada";
+/* los avisos salen uno tras otro y con número de orden, para que uno viejo nunca tape al más nuevo */
+function avisarCola(){if(!TOKEN||!S.me||S.me.rol==="base"||subirCola.busy)return;const K="checador-h3-cola-avisada";
   if(avisarCola.n===undefined){let g=null;try{g=localStorage.getItem(K)}catch(e){}avisarCola.n=g===null?1:Number(g)||0}
-  if(!c.n&&!avisarCola.n)return;
-  rawApi("colaAviso",TOKEN,Object.assign({aparato:aparatoId()},c)).then(()=>{avisarCola.n=c.n;try{localStorage.setItem(K,String(c.n))}catch(e){}}).catch(()=>{})}
+  const c=colaInfo();if(!c.n&&!avisarCola.n)return;
+  avisarCola.n=c.n;try{localStorage.setItem(K,String(c.n))}catch(e){}
+  const datos=Object.assign({aparato:aparatoId(),seq:Date.now()},c);
+  avisarCola.p=(avisarCola.p||Promise.resolve()).then(()=>rawApi("colaAviso",TOKEN,datos)).catch(()=>{avisarCola.n=1;try{localStorage.setItem(K,"1")}catch(e){}})}
 setInterval(avisarCola,10*60000);
 function netbarHtml(){
   const pend=S.cola.filter(q=>!q.error).length,mal=S.cola.filter(q=>q.error);
@@ -642,8 +645,8 @@ function aparAviso(){const c=(S.apar||[]).filter(aparCalla);if(!c.length)return 
 function aparHtml(){const l=S.apar||[];if(!l.length)return "";
   return '<div class="card"><h2>Tablets en obra</h2><ul class="list">'+l.map(a=>{const mal=aparCalla(a);return '<li><div class="grow"><b>'+esc(a.obra)+'</b><div class="sub">Última señal '+esc(haceTxt(a.ts))+(a.bateria!==""&&a.bateria!=null?' · batería '+a.bateria+'%'+(a.carga?" cargando":""):"")+(a.cola?' · '+a.cola+' checadas por subir'+(a.vieja?', la más vieja '+esc(haceTxt(a.vieja)):""):"")+(a.errores?' · <span style="color:var(--bad)">'+a.errores+' rechazadas por el servidor</span>':"")+'</div></div><span class="tag '+(mal?"bad":a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3?"warn":"in")+'">'+(mal?"Sin señal":a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3?"Checadas atoradas":"Funcionando")+'</span></li>'}).join("")+'</ul></div>'+colasHtml()}
 function colasHtml(){const l=S.colas||[];if(!l.length)return "";
-  return '<div class="card"><h2>Celulares con checadas sin subir</h2><p class="hint">Estos aparatos guardaron checadas que todavía no llegan. Normalmente se suben solas cuando hay internet. Si alguna fue rechazada, la persona tiene que abrir la app para ver el motivo.</p><ul class="list">'+
-    l.map(c=>'<li><div class="grow"><b>'+esc(c.quien)+'</b><div class="sub">'+c.n+(c.n===1?" checada":" checadas")+(c.vieja?', la más vieja '+esc(haceTxt(c.vieja)):"")+' · avisó '+esc(haceTxt(c.ts))+'</div></div>'+(c.errores?'<span class="tag bad">'+c.errores+' rechazada'+(c.errores===1?"":"s")+'</span>':'<span class="tag warn">Por subir</span>')+'</li>').join("")+'</ul></div>'}
+  return '<div class="card"><h2>Celulares con checadas sin subir</h2><p class="hint">Estos aparatos guardaron checadas que todavía no llegan. Normalmente se suben solas cuando hay internet. Si alguna fue rechazada, la persona tiene que abrir la app para ver el motivo. Si sabes que ese aparato ya no tiene nada pendiente, toca "Quitar aviso".</p><ul class="list">'+
+    l.map(c=>'<li><div class="grow"><b>'+esc(c.quien)+'</b><div class="sub">'+c.n+(c.n===1?" checada":" checadas")+(c.vieja?', la más vieja '+esc(haceTxt(c.vieja)):"")+' · avisó '+esc(haceTxt(c.ts))+'</div></div>'+(c.errores?'<span class="tag bad">'+c.errores+' rechazada'+(c.errores===1?"":"s")+'</span>':'<span class="tag warn">Por subir</span>')+(c.k?'<button class="btn sm" data-act="cola-quitar" data-k="'+esc(c.k)+'" style="margin-left:8px">Quitar aviso</button>':"")+'</li>').join("")+'</ul></div>'}
 
 /* ---------- checadas por revisar ---------- */
 async function cargarPend(){if(cargarPend.busy||!veTodo())return;cargarPend.busy=true;try{S.pend=await api("porRevisar");S.pendErr=""}catch(e){if(S.pend==null)S.pend=[];S.pendErr=e.net?"Sin internet. Esta vista necesita conexión.":e.message}cargarPend.busy=false;if(S.screen==="app"&&!esBase())render()}
@@ -1134,6 +1137,7 @@ const A={
     try{await api("revisar",id,ok);S.pend=S.pend.filter(x=>x.id!==id);S.rech=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast(ok?"Listo, quedó aprobada.":"Listo, ya no cuenta.")}
     catch(e){card&&card.querySelectorAll("button").forEach(b=>b.disabled=false);toast(e.message)}},
   "rech-ver":()=>{S.verRech=!S.verRech;render()},
+  "cola-quitar":async t=>{if(!await pregunta("¿Quitar este aviso? Si el aparato todavía tiene checadas sin subir, va a volver a aparecer cuando abra la app.","Quitar aviso"))return;t.disabled=true;try{await api("quitarCola",t.dataset.k);S.colas=(S.colas||[]).filter(c=>c.k!==t.dataset.k);render()}catch(e){t.disabled=false;toast(e.message)}},
   "rev-undo":async t=>{const r=(S.rech||[]).find(x=>x.id===t.dataset.id);if(!await pregunta("¿Volver a contar la checada de "+(r?r.nombre+" del "+fmtD(r.fecha)+" a las "+r.hora:"esta persona")+"? Va a regresar a Revisar.","Volver a contar"))return;t.disabled=true;try{await api("revisar",t.dataset.id,null);S.rech=null;S.pend=null;S.rRows=null;S.diaRows=null;S.nRows=null;render();toast("Listo, la checada vuelve a contar.")}catch(e){t.disabled=false;toast(e.message)}},
   "sinsal":t=>{const x=(S.sinSal||[])[+t.dataset.i];if(x){S.turnoEd=x;turnoModal(x)}},
   "persona-edit":t=>personaModal(S.usuarios.find(x=>x.id===t.dataset.id),t.dataset.obra),
