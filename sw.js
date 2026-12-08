@@ -1,11 +1,16 @@
 // Guarda la página en el celular para que abra aunque no haya internet.
 // Primero intenta traer la versión nueva; si no hay conexión, usa la guardada.
 // La librería y los modelos de reconocimiento de cara se guardan la primera vez que se bajan.
-const CACHE = 'checador-h3-v3';
+const CACHE = 'checador-h3-v4';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FACE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
+const FACE_FILES = ['dist/face-api.js', 'model/tiny_face_detector_model-weights_manifest.json', 'model/tiny_face_detector_model.bin',
+  'model/face_landmark_68_tiny_model-weights_manifest.json', 'model/face_landmark_68_tiny_model.bin',
+  'model/face_recognition_model-weights_manifest.json', 'model/face_recognition_model.bin'];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // también baja de una vez la revisión de cara, para que funcione sin internet desde el primer día
+  const caras = caches.open('checador-h3-caras').then(c => Promise.all(FACE_FILES.map(f => c.match(FACE + f).then(hit => hit || fetch(FACE + f, { mode: 'cors' }).then(r => { if (r.ok) return c.put(FACE + f, r); }))))).catch(() => {});
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => caras).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'checador-h3-caras').map(k => caches.delete(k)))).then(() => self.clients.claim()));
