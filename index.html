@@ -116,6 +116,8 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 .rv{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}.rv figure{margin:0;flex:1;min-width:130px;max-width:220px}.rv img,.rv .ph{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:#eee;display:block}.rv figcaption{font-size:12px;color:var(--muted);margin-top:4px;text-align:center}
 .viva .top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:12px;padding:12px 16px;background:rgba(0,0,0,.55);color:#fff;z-index:2}.viva .top b{font-size:22px;color:#e2231a}.viva .top span{flex:1;font-size:17px;font-weight:700}.viva .top .clk{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;flex:none}
 .viva .bts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.viva .bts .btn{background:#2a2a2a;color:#fff;border-color:#444}
+/* en netlify.app sale la etiqueta "Powered by Netlify" abajo a la derecha: se deja espacio para que no tape botones */
+.nf main{padding-bottom:72px}.nf .modal{padding-bottom:66px}.nf .viva .pie{padding-bottom:calc(66px + env(safe-area-inset-bottom))}.nf .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
 .kb{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg)}.kb .kt{display:flex;align-items:center;gap:12px;padding:14px 18px;background:var(--ink);color:#fff}.kb .kt b{font-size:26px;color:var(--red)}.kb .kt .on{flex:1;font-size:18px;font-weight:700}.kb .kt .clk{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
 .kb .km{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:18px;text-align:center}.kb .go{width:min(80vw,460px);aspect-ratio:1;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:34px;font-weight:800;box-shadow:0 12px 40px rgba(210,32,47,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer}.kb .go small{font-size:17px;font-weight:600;opacity:.9}.kb .go:disabled{opacity:.6}
 .kb .ult{width:min(92vw,560px)}.kb .ult li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px}.kb .pie{padding:10px 18px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px}.kb .pie button{background:none;border:0;color:var(--muted);font:inherit;text-decoration:underline;cursor:pointer}
@@ -144,6 +146,7 @@ table.dt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric
 <div class="modal" id="modal" hidden><div class="mbox" id="mbox"></div></div>
 <div class="toast" id="toast"></div>
 <script>
+if(/netlify\.app$/.test(location.hostname))document.documentElement.classList.add("nf");
 const EXEC_URL="https://script.google.com/macros/s/AKfycbwAv7m0z-H8iSHGhzBn5Vlg4e1uYsaJgi1LwRdwX3nT87z87iiD5a5zZ1gsi6apeqf8eg/exec";
 const TK="checador-h3-token",OK="checador-h3-obra",IK="checador-h3-inicio";
 const $=s=>document.querySelector(s);
@@ -340,8 +343,7 @@ function camaraViva(otro,nombre,cfg){cfg=cfg||{};const auto=!!cfg.auto,manual=!!
       else{sinCara=0;ov.classList.add("ok");
         if(r.detection.box.width<v.videoWidth*(auto?0.2:0.18)){bien=0;sub.textContent="Acércate un poco más"}
         else if(Math.abs(giro(r.landmarks))>0.3){bien=0;sub.textContent="Mira de frente a la cámara"}
-        else if(manual){sub.textContent="Se ve bien. Toca Tomar foto."}
-        else{bien++;sub.textContent="No te muevas";if(bien>=4){ins.textContent="Listo";foto();return}}}}catch(e){}
+        else{bien++;sub.textContent="No te muevas";if(bien>=(manual?6:4)){ins.textContent="Listo";foto();return}}}}catch(e){}
     setTimeout(loop,90)};
   loop();
 })}
@@ -418,7 +420,7 @@ async function subirUna(q){
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
 /* errores inesperados de la app: se mandan al servidor para que el admin reciba aviso */
-const APP_VER="2026-12-07a";
+const APP_VER="2026-12-08a";
 function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos=reportarError.vistos||{};if(reportarError.vistos[k]||Object.keys(reportarError.vistos).length>=8)return;reportarError.vistos[k]=1;
   rawApi("reportarError",TOKEN||"",{aparato:aparatoId(),donde:String(donde).slice(0,120),mensaje:String(msg).slice(0,500),version:APP_VER}).catch(()=>{})}catch(e){}}
 window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
