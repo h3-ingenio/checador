@@ -420,7 +420,7 @@ async function subirUna(q){
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
 /* errores inesperados de la app: se mandan al servidor para que el admin reciba aviso */
-const APP_VER="2026-12-09a";
+const APP_VER="2026-12-09b";
 function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos=reportarError.vistos||{};if(reportarError.vistos[k]||Object.keys(reportarError.vistos).length>=8)return;reportarError.vistos[k]=1;
   rawApi("reportarError",TOKEN||"",{aparato:aparatoId(),donde:String(donde).slice(0,120),mensaje:String(msg).slice(0,500),version:APP_VER}).catch(()=>{})}catch(e){}}
 window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
@@ -551,7 +551,7 @@ async function checar(file,vivo){vivo=vivo||"";
       lat:p.lat,lng:p.lng,precision:p.precision,distancia:dist,fuera,pendiente:true,cara:cara.estado,caraTel:cara.dist==null?"":cara.dist,caraAws:"",vivo};
     const cid=(crypto.randomUUID?crypto.randomUUID():uidLargo());local.cid=cid;
     if(per)local.checo=S.me.nombre;
-    const q={cid,ts:now.getTime(),userId:quien.id,by:S.me.id,local,sinRed:navigator.onLine===false,payload:{cid,ts:now.toISOString(),obraId:obra.id,personaId:per?per.id:"",foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision,cara:{estado:cara.estado,dist:cara.dist==null?"":cara.dist},vivo,fijo:esFijo(),aprender}};
+    const q={cid,ts:now.getTime(),userId:quien.id,by:S.me.id,local,sinRed:navigator.onLine===false,payload:{cid,ts:now.toISOString(),obraId:obra.id,personaId:per?per.id:"",foto:full.split(",")[1],thumb:th,lat:p.lat,lng:p.lng,precision:p.precision,cara:{estado:cara.estado,dist:cara.dist==null?"":cara.dist},vivo,fijo:esFijo(),aprender,huella:cara.desc?Array.from(cara.desc).map(x=>Math.round(x*1000)/1000):null}};
     await colaPut(q);S.cola.push(q);
     try{localStorage.setItem(OK,obra.id)}catch(e){}
     if(per)per.ultima=local;else S.ultima=local;S.mias=S.mias.concat([local]);
@@ -756,6 +756,7 @@ function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;con
       [t.e,t.s].forEach((r,k)=>{if(r&&r.reloj!==""&&r.reloj!=null)av.push('<span class="tag bad" title="Al subirla, el reloj del celular estaba '+Math.abs(r.reloj)+' min '+(r.reloj>0?"adelantado":"atrasado")+'">'+(k?"salida":"entrada")+' con hora dudosa</span>')});
       [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
       const rt=retTag(t.e);if(rt)av.push(rt);
+      if(S.me&&S.me.rol==="admin")[t.e,t.s].forEach((r,k)=>{if(r&&r.repetida)av.push('<span class="tag bad" title="La selfie es casi idéntica a otra. Puede ser una foto de una foto">'+(k?"salida":"entrada")+' foto repetida</span>')});
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
 }
