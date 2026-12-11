@@ -420,7 +420,7 @@ async function subirUna(q){
 /* cada aparato avisa al servidor cuántas checadas tiene sin subir (y cuántas le rechazó), para que el admin lo vea */
 function aparatoId(){try{let a=localStorage.getItem("checador-h3-aparato");if(!a){a=Math.random().toString(36).slice(2,12);localStorage.setItem("checador-h3-aparato",a)}return a}catch(e){return ""}}
 /* errores inesperados de la app: se mandan al servidor para que el admin reciba aviso */
-const APP_VER="2026-12-09b";
+const APP_VER="2026-12-11a";
 function reportarError(donde,msg){try{const k=donde+"|"+msg;reportarError.vistos=reportarError.vistos||{};if(reportarError.vistos[k]||Object.keys(reportarError.vistos).length>=8)return;reportarError.vistos[k]=1;
   rawApi("reportarError",TOKEN||"",{aparato:aparatoId(),donde:String(donde).slice(0,120),mensaje:String(msg).slice(0,500),version:APP_VER}).catch(()=>{})}catch(e){}}
 window.addEventListener("error",e=>{if(!e||!e.message||/Script error|ResizeObserver/i.test(e.message))return;reportarError((e.filename||"").split("/").pop()+":"+(e.lineno||""),e.message+(e.error&&e.error.stack?" | "+String(e.error.stack).split("\n").slice(1,3).join(" "):""))});
@@ -1185,8 +1185,13 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="mant-meses")(async()=>{const v=+t.value;if(v&&!await pregunta("¿Borrar las fotos de checadas con más de "+v+" meses? Se revisa cada madrugada."))t.value=String((S.mant||{}).fotosMeses||0);else api("guardarMant",{fotosMeses:v}).then(r=>{S.mant=r;S.bit=null;render();toast(v?"Listo. Las fotos de más de "+v+" meses se borran cada madrugada.":"Listo. Las fotos ya no se borran.")}).catch(e=>toast(e.message))})()
   if((t.id==="r-desde"||t.id==="r-hasta")&&t.value){S[t.id==="r-desde"?"rDesde":"rHasta"]=t.value;if(S.rHasta<S.rDesde)S.rHasta=S.rDesde;S.rRows=null;render()}
 });
+/* ningún formulario recarga la página: Enter en un campo hace lo mismo que el botón principal (Guardar) */
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Enter"||e.isComposing)return;const t=e.target;if(!t||t.tagName!=="INPUT"||/^(checkbox|radio|file|button|submit)$/.test(t.type))return;
+  const f=t.closest("form");if(!f||f.id==="login-form")return;e.preventDefault();
+  const b=f.querySelector(".btn.primary[data-act]")||((f.closest(".modal,.card")||document).querySelector(".btn.primary[data-act]"));if(b&&!b.disabled)b.click()});
 document.addEventListener("submit",async e=>{
-  if(e.target.id!=="login-form")return;e.preventDefault();
+  e.preventDefault();if(e.target.id!=="login-form")return;
   const f=new FormData(e.target);const u=String(f.get("usuario")||"").trim().toLowerCase(),pw=String(f.get("clave")||"");
   if(!u||!pw){S.err="Escribe tu usuario y contraseña.";render();return}
   if(S.setup){const n=String(f.get("nombre")||"").trim();if(!n){S.err="Escribe tu nombre.";render();return}
