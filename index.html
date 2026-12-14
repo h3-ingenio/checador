@@ -743,7 +743,7 @@ function hoyHtml(){
   if(!ts.length)return h+'<div class="card empty">Nadie ha checado este día.</div>'+sinSalHtml()+aparHtml()+(S.apar&&S.apar.length?"":colasHtml());
   /* una tarjeta por obra, con cuántos checaron y cuántos siguen ahí */
   const grupos={};ts.forEach(t=>{const k=t.obra||"Sin obra";(grupos[k]=grupos[k]||[]).push(t)});
-  Object.keys(grupos).sort((a,b)=>a.localeCompare(b,"es")).forEach(ob=>{const l=grupos[ob];const n=new Set(l.map(t=>t.userId)).size,siguen=l.filter(t=>t.e&&!t.s).length;
+  Object.keys(grupos).sort((a,b)=>a.localeCompare(b,"es")).forEach(ob=>{const l=grupos[ob].slice().sort((x,y)=>String((x.e||x.s).ts).localeCompare(String((y.e||y.s).ts)));const n=new Set(l.map(t=>t.userId)).size,siguen=l.filter(t=>t.e&&!t.s).length;
     h+='<div class="card"><div class="row" style="align-items:baseline;gap:10px;margin-bottom:6px"><h2 style="margin:0">'+esc(ob)+'</h2><span class="hint" style="margin:0">'+n+(n===1?" persona":" personas")+(siguen?" · "+siguen+(dia===iso(new Date())?" siguen ahí":" sin salida"):"")+'</span></div>'+
     '<div class="tw solo-d"><table class="dt"><thead><tr><th>Persona</th><th>Entrada</th><th>Salida</th><th class="r">Horas</th><th>Avisos</th></tr></thead><tbody>'+
     l.map(t=>{const x=turnoInfo(t,dia);return '<tr><td><b>'+esc(t.nombre)+'</b></td><td>'+shot(t.e)+'</td><td>'+shot(t.s)+'</td><td class="r">'+x.horas+'</td><td>'+x.av+'</td></tr>'}).join("")+
