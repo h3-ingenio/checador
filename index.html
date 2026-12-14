@@ -1216,6 +1216,13 @@ async function procesarRef(f,uid,extra){
     say("Guardando");S.usuarios=await api("guardarFotoRef",{userId:uid,foto:full.split(",")[1],desc:dd});if(S.me&&uid===S.me.id){S.me.refDesc=dd;S.me.refExtra=[];S.me.tieneRef=true}
     S.refCache=S.refCache||{};S.refCache[uid]=full;refPintar(uid);refrescarPersonal();say("Foto guardada. Desde ahora su cara se revisa al checar.");render()}
   catch(x){say(x.message==="tiempo"?"Tardó demasiado en revisar la foto. Intenta otra vez.":x.message)}}
+/* acceso oculto del administrador: 5 toques seguidos en la foto de una persona (lista de personal) abren un archivo para su foto de cara */
+(function(){let n=0,t0=0,last="";document.addEventListener("click",e=>{const el=e.target.closest&&e.target.closest(".crew-img");if(!el||!S.me||S.me.rol!=="admin")return;
+  const uid=(el.id||"").replace("ref-img-","");const now=Date.now();if(uid!==last||now-t0>2500){n=0;last=uid}t0=now;if(++n<5)return;n=0;
+  const i=document.createElement("input");i.type="file";i.accept="image/*";
+  i.onchange=async()=>{const f=i.files&&i.files[0];if(!f)return;const u=S.usuarios.find(x=>x.id===uid);if(!u)return;
+    let extra=false;if(u.tieneRef)extra=!await pregunta(u.nombre+" ya tiene foto principal. ¿La reemplazo con esta? Si cancelas, se guarda como foto extra.","Reemplazar");
+    procesarRef(f,uid,extra)};i.click()})})();
 /* baja los modelos de reconocimiento con internet para que funcionen después sin conexión */
 function precargarCaras(){if(S.me&&(refsDe(S.me).length||S.personal.some(p=>refsDe(p).length))&&navigator.onLine)setTimeout(()=>faLoad().catch(()=>{}),1500)}
 /* base fija: cada 10 minutos baja otra vez el personal y sus fotos, por si hubo cambios */
