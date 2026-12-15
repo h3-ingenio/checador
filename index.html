@@ -637,23 +637,23 @@ function misHoyHtml(){
 /* tablet: iPad o Android sin "Mobile", o pantalla de 600 px o más con pantalla táctil */
 function esTablet(){const u=navigator.userAgent||"";return /iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)||(/Android/.test(u)&&!/Mobile/.test(u))||(navigator.maxTouchPoints>1&&Math.min(screen.width,screen.height)>=600)}
 function obraPing(){if(!S.me)return null;if(esBase())return baseObra();
-  const sup=S.me.rol==="supervisor"&&esTablet();
+  const sup=S.me.rol==="supervisor";
   if(S.me.rol!=="trabajador"&&!sup)return null;const mis=S.me.obras||[];const id=mis.indexOf(S.obraSel)>=0?S.obraSel:(mis.length===1?mis[0]:(sup?mis[0]||"":""));return id?{id}:null}
 async function basePing(){const ob=obraPing();if(!ob||!TOKEN)return;
   let bat="",carga=false;try{if(navigator.getBattery){const b=await navigator.getBattery();bat=Math.round(b.level*100);carga=!!b.charging}}catch(e){}
-  const c=colaInfo();try{await rawApi("ping",TOKEN,{obraId:ob.id,bateria:bat,carga,cola:c.n,vieja:c.vieja,errores:c.errores})}catch(e){}}
+  const c=colaInfo();try{await rawApi("ping",TOKEN,{obraId:ob.id,bateria:bat,carga,cola:c.n,vieja:c.vieja,errores:c.errores,aparato:aparatoId(),tipo:esBase()||esTablet()?"tablet":"celular"})}catch(e){}}
 setInterval(basePing,5*60000);
 async function cargarApar(){if(cargarApar.busy||!veTodo())return;cargarApar.busy=true;try{S.apar=await api("aparatos")}catch(e){}try{S.colas=await api("colas")}catch(e){}cargarApar.busy=false;if(S.screen==="app"&&!esBase())render()}
 setInterval(()=>{if(S.screen==="app"&&veTodo()&&!esBase())cargarApar()},5*60000);
 /* una tablet "calla" si lleva más de una hora sin señal en horario de obra (lunes a sábado de 7 a 19). Si lleva más de 3 días, se toma como guardada y ya no avisa. */
-function aparCalla(a){const t=new Date(a.ts),now=new Date(),min=(now-t)/60000;if(min<60||min>3*1440)return false;const h=now.getHours();return now.getDay()!==0&&h>=7&&h<19}
+function aparCalla(a){if(a.tipo==="celular")return false;const t=new Date(a.ts),now=new Date(),min=(now-t)/60000;if(min<60||min>3*1440)return false;const h=now.getHours();return now.getDay()!==0&&h>=7&&h<19}
 function haceTxt(ts){const m=Math.round((Date.now()-new Date(ts))/60000);if(m<1)return "hace un momento";if(m<60)return "hace "+m+" min";const h=Math.floor(m/60);if(h<24)return "hace "+h+" h";return "el "+fmtTs(ts)}
 function aparAviso(){const c=(S.apar||[]).filter(aparCalla);if(!c.length)return "";
   return '<div class="warnbox" style="margin:10px 0">'+c.map(a=>'La tablet de <b>'+esc(a.obra)+'</b> no da señal desde '+esc(haceTxt(a.ts))+'. Revisa que tenga luz, internet y la app abierta.').join("<br>")+'</div>'}
 function aparHtml(){const l=S.apar||[];if(!l.length)return "";
-  return '<div class="card"><h2>Tablets en obra</h2><ul class="list">'+l.map(a=>{const mal=aparCalla(a);const min=(Date.now()-new Date(a.ts))/60000,atora=a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3;
+  return '<div class="card"><h2>Aparatos en obra</h2><p class="hint">Tablets y celulares de supervisores. Un celular solo da señal mientras tiene la app abierta, por eso no avisa cuando se queda callado.</p><ul class="list">'+l.map(a=>{const mal=aparCalla(a);const min=(Date.now()-new Date(a.ts))/60000,atora=a.cola&&a.vieja&&Date.now()-a.vieja>2*3600e3;
     const est=min<=15?(atora?["warn","Checadas atoradas"]:["in","Funcionando"]):min>3*1440?["warn","Apagada"]:mal?["bad","Sin señal"]:["warn","Sin señal"];
-    return '<li><div class="grow"><b>'+esc(a.obra)+'</b>'+(a.quien?' <span class="hint" style="margin:0">· '+esc(a.quien)+'</span>':"")+'<div class="sub">Última señal '+esc(haceTxt(a.ts))+(a.bateria!==""&&a.bateria!=null?' · batería '+a.bateria+'%'+(a.carga?" cargando":""):"")+(a.cola?' · '+a.cola+' checadas por subir'+(a.vieja?', la más vieja '+esc(haceTxt(a.vieja)):""):"")+(a.errores?' · <span style="color:var(--bad)">'+a.errores+' rechazadas por el servidor</span>':"")+'</div></div><span class="tag '+est[0]+'">'+est[1]+'</span></li>'}).join("")+'</ul></div>'+colasHtml()}
+    return '<li><div class="grow"><b>'+esc(a.obra)+'</b>'+' <span class="hint" style="margin:0">· '+(a.tipo==="celular"?"Celular":"Tablet")+(a.quien?" de "+esc(a.quien):"")+'</span>'+'<div class="sub">Última señal '+esc(haceTxt(a.ts))+(a.bateria!==""&&a.bateria!=null?' · batería '+a.bateria+'%'+(a.carga?" cargando":""):"")+(a.cola?' · '+a.cola+' checadas por subir'+(a.vieja?', la más vieja '+esc(haceTxt(a.vieja)):""):"")+(a.errores?' · <span style="color:var(--bad)">'+a.errores+' rechazadas por el servidor</span>':"")+'</div></div><span class="tag '+est[0]+'">'+est[1]+'</span></li>'}).join("")+'</ul></div>'+colasHtml()}
 function colasHtml(){const l=S.colas||[];if(!l.length)return "";
   return '<div class="card"><h2>Celulares con checadas sin subir</h2><p class="hint">Estos aparatos guardaron checadas que todavía no llegan. Normalmente se suben solas cuando hay internet. Si alguna fue rechazada, la persona tiene que abrir la app para ver el motivo. Si sabes que ese aparato ya no tiene nada pendiente, toca "Quitar aviso".</p><ul class="list">'+
     l.map(c=>'<li><div class="grow"><b>'+esc(c.quien)+'</b><div class="sub">'+c.n+(c.n===1?" checada":" checadas")+(c.vieja?', la más vieja '+esc(haceTxt(c.vieja)):"")+' · avisó '+esc(haceTxt(c.ts))+'</div></div>'+(c.errores?'<span class="tag bad">'+c.errores+' rechazada'+(c.errores===1?"":"s")+'</span>':'<span class="tag warn">Por subir</span>')+(c.k?'<button class="btn sm" data-act="cola-quitar" data-k="'+esc(c.k)+'" style="margin-left:8px">Quitar aviso</button>':"")+'</li>').join("")+'</ul></div>'}
