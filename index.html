@@ -734,7 +734,7 @@ function hoyHtml(){
   let h='<div class="filters"><label class="f">Día<input class="inp" type="date" id="dia" value="'+dia+'" max="'+iso(new Date())+'"></label><button class="btn" data-act="dia-hoy">Hoy</button><button class="btn" data-act="recargar-dia">Actualizar</button>'+(dia===iso(new Date())?'<span class="hint" style="margin:0;align-self:center">Se actualiza sola cada 30 segundos'+(S.diaAt?' · última vez '+pad(S.diaAt.getHours())+":"+pad(S.diaAt.getMinutes()):"")+'</span>':"")+'</div>';
   if(S.diaRows===null){cargarDia(dia);return h+'<div class="card empty">Cargando</div>'}
   if(S.diaErr)return h+'<div class="card empty">'+esc(S.diaErr)+'<div style="margin-top:10px"><button class="btn" data-act="recargar-dia">Reintentar</button></div></div>';
-  const rows=S.diaRows;const ts=turnos(rows);
+  const rows=S.diaRows.filter(r=>!String(r.revision||"").startsWith("no"));const ts=turnos(rows);
   const personas=new Set(rows.map(r=>r.userId)).size;
   const enObra=ts.filter(t=>t.e&&!t.s).length;
   const caraNo=rows.filter(r=>r.cara==="no"||r.cara==="sincara").length;
