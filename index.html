@@ -761,7 +761,7 @@ function turnoInfo(t,dia){const av=[];[t.e,t.s].forEach((r,k)=>{if(!r)return;con
       [t.e,t.s].forEach((r,k)=>{if(r&&r.reloj!==""&&r.reloj!=null)av.push('<span class="tag bad" title="Al subirla, el reloj del celular estaba '+Math.abs(r.reloj)+' min '+(r.reloj>0?"adelantado":"atrasado")+'">'+(k?"salida":"entrada")+' con hora dudosa</span>')});
       [t.e,t.s].forEach((r,k)=>{if(r&&r.offline)av.push('<span class="tag warn" title="Subida el '+esc(fmtTs(r.recibido))+'">'+(k?"salida":"entrada")+' sin internet</span>')});
       const rt=retTag(t.e);if(rt)av.push(rt);
-      if(S.me&&S.me.rol==="admin")[t.e,t.s].forEach((r,k)=>{if(r&&r.repetida)av.push('<span class="tag bad" title="La selfie es casi idéntica a otra. Puede ser una foto de una foto">'+(k?"salida":"entrada")+' foto repetida</span>')});
+      if(S.me&&S.me.rol==="admin")[t.e,t.s].forEach((r,k)=>{if(r&&r.repetida)av.push(r.repetida==="pantalla"?'<span class="tag bad" title="La selfie parece tomada a la pantalla de un celular o a una foto">'+(k?"salida":"entrada")+' foto de pantalla</span>':'<span class="tag bad" title="La selfie es casi idéntica a otra. Puede ser una foto de una foto">'+(k?"salida":"entrada")+' foto repetida</span>')});
       if(t.e&&t.s&&t.s.obraId!==t.e.obraId)av.push('<span class="tag warn">salió en '+esc(t.s.obra)+'</span>');
   return {horas:t.horas==null?(t.e&&dia===iso(new Date())?'<span class="tag in">En obra</span>':'<span class="tag bad">Sin salida</span>'):fmtH(t.horas),av:av.join(" ")||'<span class="tag ok">Bien</span>'};
 }
